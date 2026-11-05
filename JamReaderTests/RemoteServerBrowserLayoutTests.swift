@@ -5,6 +5,31 @@ import XCTest
 
 @MainActor
 final class RemoteServerBrowserLayoutTests: XCTestCase {
+    func testExplicitBarInsetsKeepTheFirstRowAndIndicatorBelowTheBarWithoutDoubleCounting() {
+        let list = RemoteBrowserListViewController()
+        let grid = RemoteBrowserGridViewController()
+        list.loadViewIfNeeded()
+        grid.loadViewIfNeeded()
+        for scrollView in [list.tableView as UIScrollView, grid.collectionView] {
+            let insets = UIEdgeInsets(top: 160, left: 0, bottom: 42, right: 0)
+            scrollView.applyRemoteBrowserContentInsets(insets)
+            XCTAssertEqual(scrollView.contentInsetAdjustmentBehavior, .never)
+            XCTAssertEqual(scrollView.adjustedContentInset.top, 160)
+            XCTAssertEqual(scrollView.contentOffset.y, -160)
+            XCTAssertEqual(scrollView.verticalScrollIndicatorInsets.top, 160)
+            XCTAssertEqual(scrollView.verticalScrollIndicatorInsets.bottom, 42)
+
+            let tallerInsets = UIEdgeInsets(top: 200, left: 0, bottom: 42, right: 0)
+            scrollView.applyRemoteBrowserContentInsets(tallerInsets)
+            XCTAssertEqual(scrollView.contentOffset.y, -200)
+            XCTAssertEqual(scrollView.adjustedContentInset.top, 200)
+
+            scrollView.contentOffset.y = 40
+            scrollView.applyRemoteBrowserContentInsets(insets)
+            XCTAssertEqual(scrollView.contentOffset.y, 40)
+        }
+    }
+
     func testIPadPortraitGridUsesFourColumns() {
         let context = RemoteServerBrowserLayoutContext(
             containerWidth: 834,

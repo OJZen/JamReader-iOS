@@ -156,7 +156,7 @@ struct RemoteServerListView: View {
     private func remoteServerEditor(
         for draft: RemoteServerEditorDraft
     ) -> some View {
-        RemoteServerEditorSheet(draft: draft) { updatedDraft in
+        RemoteServerEditorSheet(draft: draft, onTestConnection: viewModel.testConnection(draft:)) { updatedDraft in
             let alertState = viewModel.save(draft: updatedDraft)
             if alertState == nil {
                 editorDraft = nil

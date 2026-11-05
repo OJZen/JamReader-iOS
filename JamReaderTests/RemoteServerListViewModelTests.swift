@@ -18,6 +18,86 @@ final class RemoteServerListViewModelTests: XCTestCase {
         super.tearDown()
     }
 
+    func testConnectionRejectsInvalidDraftsWithTheSameErrorsAsSaveWithoutNetworking() async throws {
+        let directoryURL = try makeTemporaryDirectory()
+        let profileStore = RemoteServerProfileStore(storage: FileBackedJSONStore(
+            fileName: "remote_servers.json",
+            storageDirectoryURL: directoryURL
+        ))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        URLProtocolStub.setHandler { _ in
+            XCTFail("Invalid drafts must not connect.")
+            throw URLError(.badURL)
+        }
+        defer { URLProtocolStub.reset() }
+        let viewModel = RemoteServerListViewModel(
+            profileStore: profileStore,
+            folderShortcutStore: RemoteFolderShortcutStore(storage: FileBackedJSONStore(
+                fileName: "remote_folder_shortcuts.json",
+                storageDirectoryURL: directoryURL
+            )),
+            credentialStore: RemoteServerCredentialStore(),
+            browsingService: RemoteServerBrowsingService(
+                cachePolicyStore: RemoteCachePolicyStore(userDefaults: makeUserDefaults()),
+                webDAVClient: RemoteWebDAVClient(session: URLSession(configuration: configuration))
+            ),
+            readingProgressStore: RemoteReadingProgressStore(storage: FileBackedJSONStore(
+                fileName: "remote_reading_progress.json",
+                storageDirectoryURL: directoryURL
+            )),
+            remoteBackgroundImportController: RemoteBackgroundImportController()
+        )
+        var draft = viewModel.makeCreateDraft()
+        draft.name = "Test Server"
+        draft.providerKind = .webdav
+        draft.host = "https://example.invalid"
+        draft.portText = "443"
+        draft.authenticationMode = .guest
+        var emptyHost = draft
+        emptyHost.host = "  "
+        var missingPassword = draft
+        missingPassword.authenticationMode = .usernamePassword
+        missingPassword.username = "reader"
+        var badPort = draft
+        badPort.portText = "invalid"
+        var outOfRangePort = draft
+        outOfRangePort.portText = "65536"
+        var missingUsername = missingPassword
+        missingUsername.username = ""
+        missingUsername.password = "test-password"
+        var missingShare = draft
+        missingShare.providerKind = .smb
+        missingShare.shareName = ""
+
+        for (invalidDraft, expectedTitle) in [
+            (emptyHost, String(localized: "Incomplete Server")),
+            (missingPassword, String(localized: "Password Required")),
+            (badPort, String(localized: "Invalid Port")),
+            (outOfRangePort, String(localized: "Incomplete Server")),
+            (missingUsername, String(localized: "Incomplete Server")),
+            (missingShare, String(localized: "Incomplete Server"))
+        ] {
+            let saveError = try XCTUnwrap(viewModel.save(draft: invalidDraft))
+            let result = await viewModel.testConnection(draft: invalidDraft)
+            guard case .invalidDraft(let error) = result else {
+                return XCTFail("Expected invalidDraft for \(expectedTitle).")
+            }
+            XCTAssertEqual(error.title, expectedTitle)
+            XCTAssertEqual(error.title, saveError.title)
+            XCTAssertEqual(error.message, saveError.message)
+        }
+        let cancelledTask = Task { await viewModel.testConnection(draft: draft) }
+        cancelledTask.cancel()
+        let cancelledResult = await cancelledTask.value
+        guard case .cancelled = cancelledResult else {
+            return XCTFail("Cancellation must not produce a failure result.")
+        }
+        XCTAssertTrue(URLProtocolStub.recordedRequests().isEmpty)
+        XCTAssertTrue(try profileStore.load().isEmpty)
+        XCTAssertTrue(viewModel.profiles.isEmpty)
+    }
+
     func testClearDownloadsPreservesReadingProgress() throws {
         let directoryURL = try makeTemporaryDirectory()
         let profile = makeProfile()

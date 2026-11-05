@@ -1315,6 +1315,7 @@ struct RemoteBrowserLocationBar: View {
         .padding(.top, Spacing.xxs)
         .padding(.bottom, Spacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar, ignoresSafeAreaEdges: .top)
     }
 
     @ViewBuilder

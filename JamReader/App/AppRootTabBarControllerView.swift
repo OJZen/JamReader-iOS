@@ -784,7 +784,8 @@ private final class BrowseTabCoordinator: RootTabChildCoordinator {
     private func remoteServerEditor(for draft: RemoteServerEditorDraft) -> some View {
         RemoteServerEditorSheet(
             draft: draft,
-            appliesSwiftUIPresentationModifiers: false
+            appliesSwiftUIPresentationModifiers: false,
+            onTestConnection: viewModel.testConnection(draft:)
         ) { [weak self] updatedDraft in
             guard let self else {
                 return AppAlertState(

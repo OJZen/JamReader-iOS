@@ -49,12 +49,14 @@ final class RemoteWebDAVClient {
 
     func listDirectory(
         at directoryURL: URL,
-        authorizationHeader: String?
+        authorizationHeader: String?,
+        timeoutInterval: TimeInterval = 30
     ) async throws -> [RemoteWebDAVDirectoryEntry] {
         try await listEntries(
             at: directoryURL,
             authorizationHeader: authorizationHeader,
-            depth: "1"
+            depth: "1",
+            timeoutInterval: timeoutInterval
         )
     }
 
@@ -72,12 +74,13 @@ final class RemoteWebDAVClient {
     private func listEntries(
         at directoryURL: URL,
         authorizationHeader: String?,
-        depth: String
+        depth: String,
+        timeoutInterval: TimeInterval = 30
     ) async throws -> [RemoteWebDAVDirectoryEntry] {
         let resolvedDirectoryURL = ensuredDirectoryURL(directoryURL)
         var request = URLRequest(url: resolvedDirectoryURL)
         request.httpMethod = "PROPFIND"
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeoutInterval
         request.httpBody = Self.propfindBody
         request.setValue(depth, forHTTPHeaderField: "Depth")
         request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")

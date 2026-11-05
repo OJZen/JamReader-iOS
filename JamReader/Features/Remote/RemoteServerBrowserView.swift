@@ -32,6 +32,7 @@ struct RemoteServerBrowserView: View {
     @State private var isDisplaySnapshotRefreshing = false
     @State private var isSectionBuildRefreshing = false
     @State private var browserContainerWidth: CGFloat = 0
+    @State private var locationBarHeight: CGFloat = 0
 
     init(
         profile: RemoteServerProfile,
@@ -68,25 +69,38 @@ struct RemoteServerBrowserView: View {
     }
 
     private var browserBaseLayer: some View {
-        VStack(spacing: 0) {
-            RemoteBrowserLocationBar(
-                levels: viewModel.pathLevels,
-                status: locationStatusText,
-                sortMode: sortMode,
-                showsSort: hasVisibleItems,
-                onSelectLevel: { level in
-                    appNavigator?.navigate(.browse(.serverBrowserAncestor(viewModel.profile.id, path: level.path)))
-                },
-                onSelectSortMode: applySortMode(_:)
-            )
-
-            browserContent
-                .readContainerWidth(into: $browserContainerWidth)
+        GeometryReader { geometry in
+            browserContent(contentInsets: UIEdgeInsets(
+                top: geometry.safeAreaInsets.top + locationBarHeight,
+                left: 0,
+                bottom: geometry.safeAreaInsets.bottom + 8,
+                right: 0
+            ))
+            .readContainerWidth(into: $browserContainerWidth)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                RemoteBrowserLocationBar(
+                    levels: viewModel.pathLevels,
+                    status: locationStatusText,
+                    sortMode: sortMode,
+                    showsSort: hasVisibleItems,
+                    onSelectLevel: { level in
+                        appNavigator?.navigate(.browse(.serverBrowserAncestor(viewModel.profile.id, path: level.path)))
+                    },
+                    onSelectSortMode: applySortMode(_:)
+                )
+                .background {
+                    GeometryReader { barGeometry in
+                        Color.clear.preference(key: RemoteBrowserLocationBarHeightKey.self, value: barGeometry.size.height)
+                    }
+                }
+            }
         }
-            .navigationTitle(viewModel.navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { browserToolbar }
-            .background(browserBackground)
+        .onPreferenceChange(RemoteBrowserLocationBarHeightKey.self) { locationBarHeight = $0 }
+        .navigationTitle(viewModel.navigationTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { browserToolbar }
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .background(browserBackground)
     }
 
     private var browserLifecycleLayer: some View {
@@ -267,11 +281,11 @@ struct RemoteServerBrowserView: View {
     }
 
     @ViewBuilder
-    private var browserContent: some View {
+    private func browserContent(contentInsets: UIEdgeInsets) -> some View {
         if displayMode == .grid {
-            gridBody
+            gridBody(contentInsets: contentInsets)
         } else {
-            listBody
+            listBody(contentInsets: contentInsets)
         }
     }
 
@@ -394,7 +408,7 @@ struct RemoteServerBrowserView: View {
         }
     }
 
-    private var listBody: some View {
+    private func listBody(contentInsets: UIEdgeInsets) -> some View {
         Group {
             if viewModel.isLoading {
                 LoadingStateView(message: String(localized: "Connecting to Remote Library"))
@@ -426,6 +440,7 @@ struct RemoteServerBrowserView: View {
                         if horizontalSizeClass == .regular {
                             RemoteServerBrowserGridUIKitView(
                                 sections: renderedSections,
+                                contentInsets: contentInsets,
                                 profile: viewModel.profile,
                                 browsingService: dependencies.remoteServerBrowsingService,
                                 layoutContext: layoutContext,
@@ -463,6 +478,7 @@ struct RemoteServerBrowserView: View {
                         } else {
                             RemoteServerBrowserListUIKitView(
                                 sections: renderedSections,
+                                contentInsets: contentInsets,
                                 profile: viewModel.profile,
                                 browsingService: dependencies.remoteServerBrowsingService,
                                 layoutContext: layoutContext,
@@ -499,7 +515,8 @@ struct RemoteServerBrowserView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(edges: [.top, .bottom])
+                    .padding(.top, -contentInsets.top)
+                    .ignoresSafeArea(edges: .bottom)
                     .background(Color.surfaceGrouped)
                 }
             }
@@ -507,7 +524,7 @@ struct RemoteServerBrowserView: View {
         .background(Color.surfaceGrouped)
     }
 
-    private var gridBody: some View {
+    private func gridBody(contentInsets: UIEdgeInsets) -> some View {
         Group {
             if viewModel.isLoading {
                 LoadingStateView(message: String(localized: "Connecting to Remote Library"))
@@ -535,6 +552,7 @@ struct RemoteServerBrowserView: View {
                 GeometryReader { geometry in
                     RemoteServerBrowserGridUIKitView(
                         sections: renderedSections,
+                        contentInsets: contentInsets,
                         profile: viewModel.profile,
                         browsingService: dependencies.remoteServerBrowsingService,
                         layoutContext: browserLayoutContext(for: geometry.size.width),
@@ -570,7 +588,8 @@ struct RemoteServerBrowserView: View {
                         }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .ignoresSafeArea(edges: [.top, .bottom])
+                    .padding(.top, -contentInsets.top)
+                    .ignoresSafeArea(edges: .bottom)
                     .background(Color.surfaceGrouped)
                 }
             }
@@ -1751,5 +1770,13 @@ struct RemoteBrowserDisplaySnapshot: Equatable {
         default:
             return fallback()
         }
+    }
+}
+
+private struct RemoteBrowserLocationBarHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

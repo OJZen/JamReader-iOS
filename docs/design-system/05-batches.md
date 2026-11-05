@@ -17,7 +17,7 @@ This page keeps differences between implementation and static mockups, with reas
 
 | Difference | Implementation and reason |
 | --- | --- |
-| Remote-directory title | Keeps an inline title. The UIKit collection view is not connected to large-title collapse; breadcrumbs, counts, and sort sit in a fixed location bar below the title |
+| Remote-directory title | Keeps an inline title. The UIKit collection view is not connected to large-title collapse; breadcrumbs, counts, and sort sit in a fixed `.bar` material location bar below the title, extending behind the navigation and status bars. UIKit rows scroll beneath this continuous frosted area; explicit measured content/indicator insets keep the first row below it at rest, with automatic inset adjustment disabled. Pinned table headers use `systemChromeMaterial` without a separator; grid headers remain unpinned |
 | Remote-import target and counts | `RemoteImportOptionsSheet` selects only a library and writes to its root; subdirectories are listed only after import starts, so no recursive total is available beforehand. Starting from a directory row may also lack an immediate-child count; do not invent counts or a target-subfolder picker |
 | Downloading / failure badges | `StatusBadge` provides both states, but remote lists do not connect them per comic. Save Offline Copy uses a bottom task card and result notice, currently without a cancel button; component capability is not page capability |
 | Download progress while preparing to read | The callback provides only a fraction, so show a percentage, not downloaded / total bytes. See [ScreenRemoteActions](components/ScreenRemoteActions/README.md) for loading and failure-page rules |

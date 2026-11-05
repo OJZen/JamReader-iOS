@@ -75,3 +75,20 @@ final class RemoteServerBrowserNativeNavigationBridge {
         return [controller]
     }
 }
+
+extension UIScrollView {
+    func applyRemoteBrowserContentInsets(_ insets: UIEdgeInsets) {
+        guard contentInset != insets else {
+            return
+        }
+
+        // SwiftUI supplies the complete bar inset; UIKit must not add it again.
+        let previousOffset = contentOffset
+        let wasAtTop = abs(previousOffset.y + contentInset.top) < 1
+        contentInset = insets
+        verticalScrollIndicatorInsets = insets
+        contentOffset = wasAtTop
+            ? CGPoint(x: previousOffset.x, y: -insets.top)
+            : previousOffset
+    }
+}

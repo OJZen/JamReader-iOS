@@ -90,7 +90,7 @@ Current details:
 | Page or task | Existing capabilities | Maintenance constraints |
 | --- | --- | --- |
 | Remote home | Offline Shelf and Saved Folders across all servers at the top; server list below shows name, address, and protocol | Do not infer connection status; the empty state keeps only one Add Server action |
-| Add/Edit Server | Protocol-specific fields and examples; retain input on error; confirm cleanup impact before changing location or account; confirm leaving with unsaved changes | Saving configuration does not connect to the server; mask passwords |
+| Add/Edit Server | Protocol-specific fields and examples; retain input on error; confirm cleanup impact before changing location or account; confirm leaving with unsaved changes | Saving only persists configuration; Test Connection checks the draft separately; mask passwords |
 | Server details | A single primary Browse Files button opens the last directory; a Continue Reading hero card and strip show history; server shortcuts keep folders and Offline Shelf | The menu keeps only Edit, Clear Reading History, Clear Downloads on This Device, and Delete Server; long-press history cards to remove one entry |
 | Remote directory | Inline folder title, tappable breadcrumbs, pin to save/unsave, grid/list, sort by name/update/size | Unsupported files are only counted; View As and batch actions live in More |
 | Single comic | Tap the cover to read; menu grouped by On This Device, local library, and Info; older copies offer Update Copy and an explicit Open Older Local Copy action | Only explicitly saved full copies show Available Offline; ordinary reading cache must not appear as offline saving |
@@ -100,7 +100,7 @@ Current details:
 
 Current details:
 
-- Saving server configuration only validates and saves it; **it does not mean the connection succeeded**. The current form has no separate Test Connection feature.
+- Saving server configuration only validates and saves it; **it does not mean the connection succeeded**. Test Connection separately checks the current address, sign-in and start folder without saving, and reports the listed item count or an inline error. Editing the draft or closing the sheet cancels the test.
 - Remote directories currently have no search field. Do not draw recursive search, cross-server search, or remote file rename/move/delete as existing features.
 - ZIP/CBZ can fetch pages while reading when the server supports it. Other formats or servers without that reading capability require downloading first. An open failure does not guarantee automatic fallback to another method.
 - Remote-reading preparation and failure feedback use the unified reader. See [reading preparation](design-system/components/ScreenRemoteActions/README.md) for covers, progress, cancellation, and Edit Server presentation.
@@ -233,7 +233,7 @@ Use library contents, remote directories, reader tools, and import flows as repr
 
 Review by walking through real tasks: find the result of a first import; continue an unfinished comic; distinguish offline saving from importing; recover from partial failure; explain what cleanup will delete before confirming; and check for new accidental exits, page turns, or lost reading positions. Consolidated entries must still support the original tasks.
 
-The following remain **feature expansions requiring separate confirmation**: accounts / cloud sync, content store / community, combined local and remote Continue Reading, global / remote search, progress sync, a higher local bookmark limit, redesigned reading gestures, local / remote source-file rename and move, remote source-file deletion, guaranteed download resumption after app exit, and Test Connection. Do not draw them as existing capabilities.
+The following remain **feature expansions requiring separate confirmation**: accounts / cloud sync, content store / community, combined local and remote Continue Reading, global / remote search, progress sync, a higher local bookmark limit, redesigned reading gestures, local / remote source-file rename and move, remote source-file deletion, and guaranteed download resumption after app exit. Do not draw them as existing capabilities.
 
 ## Maintenance Appendix: Verification Sources and Document Ownership
 

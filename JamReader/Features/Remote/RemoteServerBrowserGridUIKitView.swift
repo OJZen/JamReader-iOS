@@ -74,6 +74,7 @@ enum RemoteBrowserGridAccessibility {
 
 struct RemoteServerBrowserGridUIKitView: UIViewControllerRepresentable {
     let sections: [RemoteBrowserListSectionModel]
+    let contentInsets: UIEdgeInsets
     let profile: RemoteServerProfile
     let browsingService: RemoteServerBrowsingService
     let layoutContext: RemoteServerBrowserLayoutContext
@@ -109,10 +110,12 @@ struct RemoteServerBrowserGridUIKitView: UIViewControllerRepresentable {
         let controller = RemoteBrowserGridViewController()
         controller.coordinator = context.coordinator
         context.coordinator.attach(to: controller)
+        controller.collectionView.applyRemoteBrowserContentInsets(contentInsets)
         return controller
     }
 
     func updateUIViewController(_ uiViewController: RemoteBrowserGridViewController, context: Context) {
+        uiViewController.collectionView.applyRemoteBrowserContentInsets(contentInsets)
         context.coordinator.update(
             sections: sections,
             profile: profile,
@@ -910,7 +913,8 @@ final class RemoteBrowserGridViewController: UIViewController {
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         collectionView.backgroundColor = .clear
         collectionView.alwaysBounceVertical = true
-        collectionView.contentInsetAdjustmentBehavior = .automatic
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.automaticallyAdjustsScrollIndicatorInsets = false
         collectionView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
         collectionView.register(RemoteBrowserGridCell.self, forCellWithReuseIdentifier: RemoteBrowserGridCell.reuseIdentifier)
         collectionView.register(RemoteBrowserListGridCell.self, forCellWithReuseIdentifier: RemoteBrowserListGridCell.reuseIdentifier)

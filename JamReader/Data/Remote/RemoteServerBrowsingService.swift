@@ -265,6 +265,63 @@ final class RemoteServerBrowsingService {
         }
     }
 
+    func testConnection(for profile: RemoteServerProfile, password: String?) async throws -> Int {
+        try Task.checkCancellation()
+        guard validateProfile(profile).allSatisfy({ $0.severity != .error }) else {
+            throw RemoteServerBrowsingError.invalidProfile("The remote server profile is incomplete.")
+        }
+
+        guard !profile.authenticationMode.requiresPassword || password != nil else {
+            throw RemoteServerBrowsingError.missingCredentials(
+                "The saved password for this remote server is missing. Edit the server and save the password again."
+            )
+        }
+        let requestedPath = normalizeDisplayPath(profile.normalizedBaseDirectoryPath)
+        let username = profile.authenticationMode == .guest ? nil : profile.username
+        let password = profile.authenticationMode == .guest ? nil : password
+        do {
+            switch profile.providerKind {
+            case .smb:
+                let client = SMBClient(host: profile.normalizedHost, port: profile.port, connectTimeout: 15)
+                defer { client.session.disconnect() }
+                return try await withTaskCancellationHandler {
+                    try await client.login(username: username, password: password)
+                    try Task.checkCancellation()
+                    try await client.connectShare(profile.normalizedShareName)
+                    try Task.checkCancellation()
+                    let entries = try await client.listDirectory(path: smbRelativePath(forDisplayPath: requestedPath))
+                    try Task.checkCancellation()
+                    return entries.lazy.filter { !self.isSkippableDirectoryEntry($0.name) }.count
+                } onCancel: {
+                    Task { @MainActor in
+                        client.session.disconnect()
+                    }
+                }
+            case .webdav:
+                let directoryURL = try webDAVURL(for: profile, displayPath: requestedPath, isDirectory: true)
+                let authorizationHeader = webDAVClient.authorizationHeader(username: username, password: password)
+                let entries = try await webDAVClient.listDirectory(
+                    at: directoryURL,
+                    authorizationHeader: authorizationHeader,
+                    timeoutInterval: 15
+                )
+                try Task.checkCancellation()
+                let collectionRootPath = profile.webDAVBaseURL?.path ?? "/"
+                return entries.lazy.filter { entry in
+                    guard let fullPath = self.displayPath(forWebDAVEntryURL: entry.url, collectionRootPath: collectionRootPath) else {
+                        return false
+                    }
+                    return fullPath != requestedPath && !self.isSkippableDirectoryEntry(entry.name)
+                }.count
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                throw CancellationError()
+            }
+            throw normalizeBrowsingError(error, profile: profile, remotePath: requestedPath)
+        }
+    }
+
     func listComicFilesRecursively(
         for profile: RemoteServerProfile,
         path: String? = nil,

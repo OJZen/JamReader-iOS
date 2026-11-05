@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RemoteServerEditorSheet: View {
     private enum Field: Hashable {
@@ -16,6 +17,7 @@ struct RemoteServerEditorSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let onSave: (RemoteServerEditorDraft) -> AppAlertState?
+    private let onTestConnection: (RemoteServerEditorDraft) async -> RemoteServerConnectionTestResult
     private let appliesSwiftUIPresentationModifiers: Bool
     private let initialDraft: RemoteServerEditorDraft
 
@@ -25,15 +27,19 @@ struct RemoteServerEditorSheet: View {
     @State private var isShowingScopeChangeConfirmation = false
     /// Shown in the footer of the section with the field to fix; input stays.
     @State private var saveError: AppAlertState?
+    @State private var connectionTestTask: Task<Void, Never>?
+    @State private var connectionTestResult: RemoteServerConnectionTestResult?
     @FocusState private var focusedField: Field?
 
     init(
         draft: RemoteServerEditorDraft,
         appliesSwiftUIPresentationModifiers: Bool = true,
+        onTestConnection: @escaping (RemoteServerEditorDraft) async -> RemoteServerConnectionTestResult,
         onSave: @escaping (RemoteServerEditorDraft) -> AppAlertState?
     ) {
         self.appliesSwiftUIPresentationModifiers = appliesSwiftUIPresentationModifiers
         self.onSave = onSave
+        self.onTestConnection = onTestConnection
         self.initialDraft = draft
         _draft = State(initialValue: draft)
     }
@@ -71,6 +77,14 @@ struct RemoteServerEditorSheet: View {
                 draft.portText = String(newValue.defaultPort)
             }
         }
+        .onChange(of: draft) { _, _ in
+            resetConnectionTest()
+            // A rejected save stays until its fields are fixed, then goes.
+            if saveError != nil, invalidFields.isEmpty {
+                saveError = nil
+            }
+        }
+        .onDisappear(perform: resetConnectionTest)
         .confirmationDialog(
             "Discard Changes?",
             isPresented: $isShowingDiscardConfirmation,
@@ -127,7 +141,7 @@ struct RemoteServerEditorSheet: View {
             }
 
             Section {
-                RemoteServerFormField("Name", isInvalid: false) {
+                RemoteServerFormField("Name", isInvalid: invalidFields.contains(.name)) {
                     TextField("Name", text: $draft.name, prompt: Text("e.g. Home NAS"))
                         .focused($focusedField, equals: .name)
                 }
@@ -185,7 +199,11 @@ struct RemoteServerEditorSheet: View {
             }
 
             Section {
-                RemoteServerFormField("Method", isInvalid: false) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    RemoteServerFormField("Method", isInvalid: false) {
+                        authenticationPicker
+                    }
+                } else {
                     authenticationPicker
                 }
 
@@ -216,14 +234,86 @@ struct RemoteServerEditorSheet: View {
             } header: {
                 Text("Sign In")
             } footer: {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if let saveError, errorBelongsToSignIn {
-                        saveErrorText(saveError)
-                    }
-                    // Saving does not connect; say so instead of implying a check.
-                    Text("Servers connect when you open them after saving.")
+                if let saveError, errorBelongsToSignIn {
+                    saveErrorText(saveError)
                 }
             }
+
+            Section {
+                Button(action: testConnection) {
+                    HStack {
+                        Text("Test Connection")
+                        Spacer()
+                        if connectionTestTask != nil {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else if case .connected = connectionTestResult {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Color.appSuccess)
+                                .accessibilityHidden(true)
+                        } else if case .failed = connectionTestResult {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Color.appDanger)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+                .tint(.appAccent)
+                .disabled(connectionTestTask != nil)
+            } footer: {
+                if connectionTestTask == nil {
+                    if case .connected(let itemCount) = connectionTestResult {
+                        Text(connectionSuccessText(itemCount: itemCount))
+                    } else if case .failed(let error) = connectionTestResult {
+                        saveErrorText(error)
+                    } else {
+                        Text("Checks the address, sign-in and start folder without saving.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func connectionSuccessText(itemCount: Int) -> String {
+        switch itemCount {
+        case 0: String(localized: "Connected. The folder is empty.")
+        case 1: String(localized: "Connected. Found 1 item.")
+        default: String(localized: "Connected. Found \(itemCount) items.")
+        }
+    }
+
+    private func resetConnectionTest() {
+        connectionTestTask?.cancel()
+        connectionTestTask = nil
+        connectionTestResult = nil
+    }
+
+    private func testConnection() {
+        focusedField = nil
+        saveError = nil
+        connectionTestResult = nil
+        let testedDraft = draft
+        connectionTestTask = Task { @MainActor in
+            let result = await onTestConnection(testedDraft)
+            guard !Task.isCancelled, draft == testedDraft else {
+                return
+            }
+            connectionTestTask = nil
+            let announcement: String
+            switch result {
+            case .connected(let itemCount):
+                connectionTestResult = result
+                announcement = connectionSuccessText(itemCount: itemCount)
+            case .invalidDraft(let error):
+                saveError = error
+                announcement = [error.title, error.message].joined(separator: "\n")
+            case .failed(let error):
+                connectionTestResult = result
+                announcement = [error.title, error.message].joined(separator: "\n")
+            case .cancelled:
+                return
+            }
+            UIAccessibility.post(notification: .announcement, argument: announcement)
         }
     }
 
@@ -243,6 +333,9 @@ struct RemoteServerEditorSheet: View {
         }
 
         var fields = Set<Field>()
+        if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.insert(.name)
+        }
         if draft.normalizedHost.isEmpty {
             fields.insert(.host)
         }
@@ -298,9 +391,12 @@ struct RemoteServerEditorSheet: View {
         if dynamicTypeSize.isAccessibilitySize {
             picker.pickerStyle(.menu)
         } else {
-            picker
-                .pickerStyle(.segmented)
-                .labelsHidden()
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.segmented)
+                picker.pickerStyle(.menu)
+            }
+            .labelsHidden()
+            .accessibilityLabel(Text("Method"))
         }
     }
 

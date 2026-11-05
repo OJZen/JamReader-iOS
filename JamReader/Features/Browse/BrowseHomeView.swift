@@ -484,6 +484,7 @@ private struct BrowseHomeEntryCards: View {
                 .buttonStyle(.plain)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func card(_ item: BrowseHomeShortcutItem) -> some View {
@@ -505,7 +506,7 @@ private struct BrowseHomeEntryCards: View {
             }
         }
         .padding(Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: dynamicTypeSize.isAccessibilitySize ? nil : .infinity, alignment: .topLeading)
         .background(Color.surfaceGroupedSecondary, in: RoundedRectangle(cornerRadius: CornerRadius.lg, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: CornerRadius.lg, style: .continuous))
         .accessibilityElement(children: .combine)

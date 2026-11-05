@@ -120,7 +120,8 @@ struct RemoteServerDetailView: View {
     ) -> some View {
         RemoteServerEditorSheet(
             draft: draft,
-            appliesSwiftUIPresentationModifiers: false
+            appliesSwiftUIPresentationModifiers: false,
+            onTestConnection: viewModel.testConnection(draft:)
         ) { updatedDraft in
             let alertState = viewModel.save(draft: updatedDraft)
             if alertState == nil {
@@ -172,8 +173,14 @@ struct RemoteServerDetailView: View {
                     Button {
                         navigate(.serverBrowser(profile.id, path: browserEntryRawPath))
                     } label: {
-                        Label("Browse Files", systemImage: "folder")
-                            .frame(maxWidth: .infinity)
+                        HStack(spacing: Spacing.xs) {
+                            Image(systemName: "folder")
+                                .accessibilityHidden(true)
+                            Text("Browse Files")
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)

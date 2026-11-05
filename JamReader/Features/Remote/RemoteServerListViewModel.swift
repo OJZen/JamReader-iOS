@@ -60,6 +60,13 @@ struct RemoteServerEditorDraft: Identifiable, Equatable {
     }
 }
 
+enum RemoteServerConnectionTestResult {
+    case connected(itemCount: Int)
+    case invalidDraft(AppAlertState)
+    case failed(AppAlertState)
+    case cancelled
+}
+
 @MainActor
 final class RemoteServerListViewModel: ObservableObject {
     @Published private(set) var profiles: [RemoteServerProfile] = []
@@ -203,34 +210,30 @@ final class RemoteServerListViewModel: ObservableObject {
         )
     }
 
-    func save(draft: RemoteServerEditorDraft) -> AppAlertState? {
+    private enum ValidatedDraft {
+        case valid(RemoteServerProfile, password: String)
+        case invalid(AppAlertState)
+    }
+
+    private func validateDraft(_ draft: RemoteServerEditorDraft) -> ValidatedDraft {
         let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let host = draft.host.trimmingCharacters(in: .whitespacesAndNewlines)
         let shareName = draft.shareName.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseDirectoryPath = draft.baseDirectoryPath.trimmingCharacters(in: .whitespacesAndNewlines)
         let username = draft.username.trimmingCharacters(in: .whitespacesAndNewlines)
         let password = draft.password.trimmingCharacters(in: .whitespacesAndNewlines)
-        let saveAction = draft.existingProfileID == nil ? "create" : "update"
 
         guard let port = Int(draft.portText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            logger.warning("Remote server save rejected action=\(saveAction, privacy: .public) reason=invalidPort")
-            return AppAlertState(
+            logger.warning("Remote server draft rejected reason=invalidPort")
+            return .invalid(AppAlertState(
                 title: String(localized: "Invalid Port"),
                 message: String(localized: "Enter a numeric port for this remote server.")
-            )
+            ))
         }
 
         let serverID = draft.existingProfileID ?? draft.id
-        let shouldPersistPassword = draft.authenticationMode.requiresPassword && !password.isEmpty
         let retainedPasswordReferenceKey = draft.existingPasswordReferenceKey
             ?? (draft.hasStoredPassword ? credentialStore.passwordReferenceKey(for: serverID) : nil)
-        let stagedPasswordReferenceKey = shouldPersistPassword
-            ? credentialStore.replacementPasswordReferenceKey(for: serverID)
-            : nil
-        let resolvedPasswordReferenceKey = draft.authenticationMode.requiresPassword
-            ? (stagedPasswordReferenceKey ?? retainedPasswordReferenceKey)
-            : nil
-
         let profile = RemoteServerProfile(
             id: serverID,
             name: name,
@@ -241,39 +244,106 @@ final class RemoteServerListViewModel: ObservableObject {
             baseDirectoryPath: baseDirectoryPath,
             authenticationMode: draft.authenticationMode,
             username: username,
-            passwordReferenceKey: resolvedPasswordReferenceKey,
+            passwordReferenceKey: draft.authenticationMode.requiresPassword
+                ? (password.isEmpty ? retainedPasswordReferenceKey : credentialStore.replacementPasswordReferenceKey(for: serverID))
+                : nil,
             createdAt: draft.createdAt ?? Date(),
             updatedAt: Date()
         )
-        let provider = profile.providerKind.rawValue
-        let endpointHost = AppLogSanitizer.truncated(profile.endpointDisplayHost)
-        logger.notice(
-            "Remote server save requested action=\(saveAction, privacy: .public) provider=\(provider, privacy: .public) serverID=\(serverID.uuidString, privacy: .public) host=\(endpointHost, privacy: .public)"
-        )
-
         let blockingIssues = browsingService.validateProfile(profile)
             .filter { $0.severity == .error }
             .map(\.message)
 
         if draft.authenticationMode.requiresPassword && password.isEmpty && !draft.hasStoredPassword {
             logger.warning(
-                "Remote server save rejected action=\(saveAction, privacy: .public) provider=\(provider, privacy: .public) serverID=\(serverID.uuidString, privacy: .public) reason=missingPassword"
+                "Remote server draft rejected reason=missingPassword"
             )
-            return AppAlertState(
+            return .invalid(AppAlertState(
                 title: String(localized: "Password Required"),
                 message: String(localized: "Enter a password for this remote server, or switch the connection to Guest.")
-            )
+            ))
         }
 
         if !blockingIssues.isEmpty {
             logger.warning(
-                "Remote server save rejected action=\(saveAction, privacy: .public) provider=\(provider, privacy: .public) serverID=\(serverID.uuidString, privacy: .public) validationErrors=\(blockingIssues.count)"
+                "Remote server draft rejected validationErrors=\(blockingIssues.count)"
             )
-            return AppAlertState(
+            return .invalid(AppAlertState(
                 title: String(localized: "Incomplete Server"),
                 message: blockingIssues.joined(separator: "\n")
-            )
+            ))
         }
+
+        return .valid(profile, password: password)
+    }
+
+    func testConnection(draft: RemoteServerEditorDraft) async -> RemoteServerConnectionTestResult {
+        guard !Task.isCancelled else {
+            return .cancelled
+        }
+
+        let profile: RemoteServerProfile
+        var password: String?
+        switch validateDraft(draft) {
+        case .valid(let validatedProfile, let validatedPassword):
+            profile = validatedProfile
+            password = validatedPassword.isEmpty ? nil : validatedPassword
+        case .invalid(let error):
+            return .invalidDraft(error)
+        }
+
+        let endpointHost = AppLogSanitizer.truncated(profile.endpointDisplayHost)
+        logger.notice(
+            "Remote server connection test requested provider=\(profile.providerKind.rawValue, privacy: .public) serverID=\(profile.id.uuidString, privacy: .public) host=\(endpointHost, privacy: .public)"
+        )
+        do {
+            if password == nil, profile.authenticationMode.requiresPassword,
+               draft.hasStoredPassword, let key = profile.passwordReferenceKey {
+                password = try credentialStore.loadPassword(for: key)
+            }
+            try Task.checkCancellation()
+            let itemCount = try await browsingService.testConnection(for: profile, password: password)
+            try Task.checkCancellation()
+            logger.info(
+                "Remote server connection test completed serverID=\(profile.id.uuidString, privacy: .public) items=\(itemCount)"
+            )
+            return .connected(itemCount: itemCount)
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else {
+                logger.info("Remote server connection test cancelled serverID=\(profile.id.uuidString, privacy: .public)")
+                return .cancelled
+            }
+            logger.error(
+                "Remote server connection test failed serverID=\(profile.id.uuidString, privacy: .public) error=\(AppLogSanitizer.errorDescription(error), privacy: .public)"
+            )
+            return .failed(AppAlertState(
+                title: String(localized: "Connection Failed"),
+                message: error.userFacingMessage
+            ))
+        }
+    }
+
+    func save(draft: RemoteServerEditorDraft) -> AppAlertState? {
+        let profile: RemoteServerProfile
+        let password: String
+        switch validateDraft(draft) {
+        case .valid(let validatedProfile, let validatedPassword):
+            profile = validatedProfile
+            password = validatedPassword
+        case .invalid(let error):
+            return error
+        }
+
+        let saveAction = draft.existingProfileID == nil ? "create" : "update"
+        let serverID = profile.id
+        let shouldPersistPassword = draft.authenticationMode.requiresPassword && !password.isEmpty
+        let stagedPasswordReferenceKey = shouldPersistPassword ? profile.passwordReferenceKey : nil
+        let resolvedPasswordReferenceKey = profile.passwordReferenceKey
+        let provider = profile.providerKind.rawValue
+        let endpointHost = AppLogSanitizer.truncated(profile.endpointDisplayHost)
+        logger.notice(
+            "Remote server save requested action=\(saveAction, privacy: .public) provider=\(provider, privacy: .public) serverID=\(serverID.uuidString, privacy: .public) host=\(endpointHost, privacy: .public)"
+        )
 
         guard remoteBackgroundImportController.beginExclusiveStorageMaintenance() else {
             logger.warning(

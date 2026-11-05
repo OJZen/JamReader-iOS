@@ -882,7 +882,8 @@ struct ComicReaderView: View {
                 content: AnyView(
                     RemoteServerEditorSheet(
                         draft: draft,
-                        appliesSwiftUIPresentationModifiers: false
+                        appliesSwiftUIPresentationModifiers: false,
+                        onTestConnection: serverModel.testConnection(draft:)
                     ) { updatedDraft in
                         let alertState = serverModel.save(draft: updatedDraft)
                         if alertState == nil {

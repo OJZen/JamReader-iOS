@@ -7,6 +7,43 @@ final class RemoteServerBrowsingServiceWebDAVTests: XCTestCase {
         super.tearDown()
     }
 
+    func testConnectionListsOnlyTheStartFolderWithExplicitCredentials() async throws {
+        var profile = makeWebDAVProfile()
+        profile.baseDirectoryPath = " /Nested//Folder/ "
+        profile.username = "reader"
+        // A draft key is not stored; the service must use the supplied password.
+        profile.passwordReferenceKey = "unsaved-test-password"
+        let service = makeService()
+
+        for mode in RemoteServerAuthenticationMode.allCases {
+            profile.authenticationMode = mode
+            let expectedHeader = mode == .guest
+                ? nil
+                : "Basic " + Data("reader:test-password".utf8).base64EncodedString()
+            URLProtocolStub.setHandler { request in
+                XCTAssertEqual(request.httpMethod, "PROPFIND")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Depth"), "1")
+                XCTAssertEqual(Self.normalizedDirectoryRequestPath(request.url?.path), "/dav/comics/Nested/Folder/")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), expectedHeader)
+                XCTAssertEqual(request.timeoutInterval, 15)
+                return (
+                    HTTPURLResponse(url: request.url!, statusCode: 207, httpVersion: nil, headerFields: nil)!,
+                    Data(Self.multistatus([
+                        Self.directoryResponse(path: "/dav/comics/Nested/Folder/", displayName: "Folder"),
+                        Self.directoryResponse(path: "/dav/comics/Nested/Folder/Series/", displayName: "Series"),
+                        Self.fileResponse(path: "/dav/comics/Nested/Folder/.hidden", displayName: ".hidden", size: 1),
+                        Self.fileResponse(path: "/dav/comics/Nested/Folder/Notes.txt", displayName: "Notes.txt", size: 12)
+                    ]).utf8)
+                )
+            }
+
+            let count = try await service.testConnection(for: profile, password: "test-password")
+
+            XCTAssertEqual(count, 2)
+            XCTAssertEqual(URLProtocolStub.recordedRequests().count, 1)
+        }
+    }
+
     func testListDirectoryClassifiesWebDAVFilesAndImageDirectoryComics() async throws {
         let profile = makeWebDAVProfile()
         let service = makeService()

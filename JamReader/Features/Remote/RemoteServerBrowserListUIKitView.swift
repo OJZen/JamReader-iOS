@@ -442,6 +442,7 @@ struct RemoteServerBrowserLayoutContext: Equatable {
 
 struct RemoteServerBrowserListUIKitView: UIViewControllerRepresentable {
     let sections: [RemoteBrowserListSectionModel]
+    let contentInsets: UIEdgeInsets
     let profile: RemoteServerProfile
     let browsingService: RemoteServerBrowsingService
     let layoutContext: RemoteServerBrowserLayoutContext
@@ -475,10 +476,12 @@ struct RemoteServerBrowserListUIKitView: UIViewControllerRepresentable {
         let controller = RemoteBrowserListViewController()
         controller.coordinator = context.coordinator
         context.coordinator.attach(to: controller)
+        controller.tableView.applyRemoteBrowserContentInsets(contentInsets)
         return controller
     }
 
     func updateUIViewController(_ uiViewController: RemoteBrowserListViewController, context: Context) {
+        uiViewController.tableView.applyRemoteBrowserContentInsets(contentInsets)
         context.coordinator.update(
             sections: sections,
             profile: profile,
@@ -912,7 +915,8 @@ final class RemoteBrowserListViewController: UIViewController {
         tableView.backgroundColor = .clear
         tableView.separatorStyle = .none
         tableView.showsVerticalScrollIndicator = true
-        tableView.contentInsetAdjustmentBehavior = .automatic
+        tableView.contentInsetAdjustmentBehavior = .never
+        tableView.automaticallyAdjustsScrollIndicatorInsets = false
         tableView.allowsSelection = false
         tableView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
         tableView.rowHeight = UITableView.automaticDimension
@@ -1703,6 +1707,9 @@ private final class RemoteBrowserListSectionHeaderView: UITableViewHeaderFooterV
     }
 
     private func buildUI() {
+        var background = UIBackgroundConfiguration.clear()
+        background.visualEffect = UIBlurEffect(style: .systemChromeMaterial)
+        backgroundConfiguration = background
         contentView.backgroundColor = .clear
         isAccessibilityElement = true
         accessibilityTraits = [.header]
