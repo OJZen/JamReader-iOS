@@ -13,6 +13,37 @@ final class RemoteServerBrowsingServiceCacheTests: XCTestCase {
         super.tearDown()
     }
 
+    func testOldAutomaticTaskCannotUnregisterItsReplacement() throws {
+        let harness = try makeHarness()
+        let profile = harness.makeSMBProfile()
+        let reference = harness.makeReference(
+            for: profile,
+            path: "/Book.cbz",
+            fileName: "Book.cbz",
+            bytes: [1],
+            cacheScopeKey: profile.remoteCacheScopeKey
+        )
+        let oldID = UUID()
+        let replacementID = UUID()
+        let cancelled = expectation(description: "Replacement task cancelled")
+        harness.service.registerAutomaticCacheTask(for: reference, taskID: oldID) {
+            XCTFail("The replaced task must no longer be registered")
+        }
+        harness.service.registerAutomaticCacheTask(for: reference, taskID: replacementID) {
+            cancelled.fulfill()
+        }
+
+        harness.service.unregisterAutomaticCacheTask(for: reference, taskID: oldID)
+        try harness.service.clearCachedComic(for: reference)
+        wait(for: [cancelled], timeout: 1)
+
+        harness.service.registerAutomaticCacheTask(for: reference, taskID: replacementID) {
+            XCTFail("A completed task must be unregistered")
+        }
+        harness.service.unregisterAutomaticCacheTask(for: reference, taskID: replacementID)
+        try harness.service.clearCachedComic(for: reference)
+    }
+
     func testCacheSummaryAggregatesScopedAndLegacyComicCachesForProfile() throws {
         let harness = try makeHarness()
         let profile = harness.makeSMBProfile()

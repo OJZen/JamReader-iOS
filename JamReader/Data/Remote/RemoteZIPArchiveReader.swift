@@ -207,6 +207,7 @@ private actor RemoteZIPArchivePageSource: ComicPageDataSource {
         return cache
     }()
     private var hasClosed = false
+    private var inFlightPages: [Int: Task<Data, Error>] = [:]
 
     init(
         documentURL: URL,
@@ -226,6 +227,24 @@ private actor RemoteZIPArchivePageSource: ComicPageDataSource {
             throw ZIPArchiveError.pageIndexOutOfBounds(index)
         }
 
+        let task: Task<Data, Error>
+        if let inFlight = inFlightPages[index] {
+            task = inFlight
+        } else {
+            task = Task {
+                defer { inFlightPages[index] = nil }
+                return try await loadPage(at: index)
+            }
+            inFlightPages[index] = task
+        }
+
+        let data = try await task.value
+        try Task.checkCancellation()
+        guard !hasClosed else { throw CancellationError() }
+        return data
+    }
+
+    private func loadPage(at index: Int) async throws -> Data {
         let cacheKey = ReaderPageCacheKey(
             namespace: cacheNamespace,
             pageIdentifier: entries[index].path
@@ -240,6 +259,8 @@ private actor RemoteZIPArchivePageSource: ComicPageDataSource {
         try Task.checkCancellation()
         guard !hasClosed else { throw CancellationError() }
         let pageData = try await data(for: entries[index])
+        try Task.checkCancellation()
+        guard !hasClosed else { throw CancellationError() }
         cache.setObject(pageData as NSData, forKey: NSNumber(value: index), cost: pageData.count)
         await sharedCache.store(pageData, for: cacheKey)
         return pageData
@@ -281,6 +302,7 @@ private actor RemoteZIPArchivePageSource: ComicPageDataSource {
         }
 
         hasClosed = true
+        inFlightPages.values.forEach { $0.cancel() }
         do {
             try await fileReaderBox.fileReader.close()
         } catch {

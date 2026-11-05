@@ -61,9 +61,7 @@ final class LibrarySpecialCollectionViewModel: ObservableObject, LoadableViewMod
         recentDays
     }
 
-    var canRemoveComics: Bool {
-        comicRemovalService.canRemoveComics(from: descriptor)
-    }
+    @Published private(set) var canRemoveComics = false
 
     func applyUpdatedComic(_ updatedComic: LibraryComic) {
         comics = comics.compactMap { comic in
@@ -314,6 +312,7 @@ final class LibrarySpecialCollectionViewModel: ObservableObject, LoadableViewMod
             return
         }
 
+        canRemoveComics = comicRemovalService.canRemoveComics(from: descriptor)
         isLoading = true
         defer {
             isLoading = false

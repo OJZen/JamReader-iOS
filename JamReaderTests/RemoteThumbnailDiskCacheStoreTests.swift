@@ -65,6 +65,21 @@ final class RemoteThumbnailDiskCacheStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: otherURL.path))
     }
 
+    func testAsyncImageStoreKeepsEncodingAndGenerationSemantics() async throws {
+        let store = makeStore(fileManager: .default)
+        let coverURL = cacheRootURL.appendingPathComponent("cover.jpg")
+        let image = makeCover()
+        let generation = store.currentGeneration()
+
+        await store.storeThumbnailImage(image, at: coverURL, generation: generation)
+        let cachedImage = await store.loadCachedImageAsync(at: coverURL)
+        XCTAssertEqual(cachedImage?.size, image.size)
+
+        try await store.clearCacheAsync()
+        await store.storeThumbnailImage(image, at: coverURL, generation: generation)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: coverURL.path))
+    }
+
     private func makeStore(fileManager: FileManager) -> RemoteThumbnailDiskCacheStore {
         RemoteThumbnailDiskCacheStore(
             fileManager: fileManager,

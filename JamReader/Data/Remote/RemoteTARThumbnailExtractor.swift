@@ -27,11 +27,11 @@ struct RemoteTARThumbnailExtractor {
         }
 
         let imageData = try await readData(from: firstEntry.dataOffset, length: firstEntry.size)
-        guard let image = UIImage(data: imageData) else {
+        guard let image = await RemoteThumbnailImageDecoder.image(from: imageData, maxPixelSize: maxPixelSize) else {
             throw RemoteTARThumbnailExtractionError.unreadableImage
         }
 
-        return downsampledImage(from: image, maxPixelSize: maxPixelSize)
+        return image
     }
 
     private func parseEntries(fileSize: UInt64) async throws -> [RemoteTAREntry] {
@@ -200,29 +200,6 @@ struct RemoteTARThumbnailExtractor {
         }
 
         return data
-    }
-
-    private func downsampledImage(from image: UIImage, maxPixelSize: Int) -> UIImage {
-        let pixelWidth = image.size.width * image.scale
-        let pixelHeight = image.size.height * image.scale
-        let largestDimension = max(pixelWidth, pixelHeight)
-
-        guard largestDimension > CGFloat(maxPixelSize), largestDimension > 0 else {
-            return image
-        }
-
-        let scaleRatio = CGFloat(maxPixelSize) / largestDimension
-        let targetSize = CGSize(
-            width: max(1, image.size.width * scaleRatio),
-            height: max(1, image.size.height * scaleRatio)
-        )
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-
-        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-        return renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: targetSize))
-        }
     }
 
     private static func ascii(_ character: Character) -> UInt8 {

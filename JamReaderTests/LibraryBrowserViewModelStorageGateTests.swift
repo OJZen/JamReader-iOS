@@ -178,6 +178,39 @@ final class LibraryBrowserViewModelStorageGateTests: XCTestCase {
         XCTAssertFalse(viewModel.canRefreshCurrentFolder)
     }
 
+    func testAvailabilityStaysStoredUntilReloadAndActionsStillValidateAccess() throws {
+        let harness = try makeIndexedHarness(with: "Issue.cbz")
+        let viewModel = makeViewModel(
+            harness: harness,
+            libraryScanner: harness.makeScanner(),
+            controller: RemoteBackgroundImportController()
+        )
+        viewModel.load()
+        let comic = try XCTUnwrap(viewModel.content?.comics.first)
+        XCTAssertTrue(viewModel.canRemoveComics)
+        XCTAssertTrue(viewModel.supportsDirectLibraryImports)
+        XCTAssertNil(viewModel.libraryImportNotice)
+
+        harness.fileManager.setReadOnly(harness.sourceRootURL.path)
+        let checkCount = harness.fileManager.writableCheckCount
+
+        // Rendering keeps the snapshot even if access changes between refreshes.
+        for _ in 0..<20 {
+            XCTAssertTrue(viewModel.canRemoveComics)
+            XCTAssertTrue(viewModel.supportsDirectLibraryImports)
+            XCTAssertNil(viewModel.libraryImportNotice)
+        }
+        XCTAssertEqual(harness.fileManager.writableCheckCount, checkCount)
+        XCTAssertFalse(viewModel.removeComic(comic))
+        XCTAssertGreaterThan(harness.fileManager.writableCheckCount, checkCount)
+        XCTAssertTrue(harness.fileManager.fileExists(atPath: harness.sourceRootURL.appendingPathComponent("Issue.cbz").path))
+
+        viewModel.load()
+        XCTAssertFalse(viewModel.canRemoveComics)
+        XCTAssertFalse(viewModel.supportsDirectLibraryImports)
+        XCTAssertNotNil(viewModel.libraryImportNotice)
+    }
+
     private func makeHarness(testName: String = #function) throws -> LibraryDatabaseTestHarness {
         let harness = try LibraryDatabaseTestHarness.make(testName: testName)
         harnesses.append(harness)

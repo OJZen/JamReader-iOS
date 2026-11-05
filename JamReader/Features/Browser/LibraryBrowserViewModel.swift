@@ -166,8 +166,10 @@ final class LibraryBrowserViewModel: ObservableObject, LoadableViewModel {
             && !isImportingComics
     }
 
+    @Published private var importAvailability: LibraryImportDestinationOption.Availability = .available
+
     var libraryImportNotice: String? {
-        switch importedComicsImportService.importAvailability(for: descriptor) {
+        switch importAvailability {
         case .available:
             return nil
         case .unavailable(let message):
@@ -176,12 +178,10 @@ final class LibraryBrowserViewModel: ObservableObject, LoadableViewModel {
     }
 
     var supportsDirectLibraryImports: Bool {
-        importedComicsImportService.importAvailability(for: descriptor).isSelectable
+        importAvailability.isSelectable
     }
 
-    var canRemoveComics: Bool {
-        comicRemovalService.canRemoveComics(from: descriptor)
-    }
+    @Published private(set) var canRemoveComics = false
 
     var hasActiveSearch: Bool {
         !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -531,6 +531,8 @@ final class LibraryBrowserViewModel: ObservableObject, LoadableViewModel {
             isLoading = false
         }
 
+        canRemoveComics = comicRemovalService.canRemoveComics(from: descriptor)
+        importAvailability = importedComicsImportService.importAvailability(for: descriptor)
         databaseSummary = databaseInspector.inspectDatabase(at: databaseURL)
 
         if shouldAttemptAutomaticImportRecovery() {

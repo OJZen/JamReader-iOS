@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import os
 import UIKit
 
@@ -36,6 +35,7 @@ private struct RemoteDirectoryPresentationInspection: Sendable {
 
 final class RemoteServerBrowsingService {
     private struct AutomaticCacheTaskRecord {
+        let taskID: UUID
         let serverID: UUID
         let cancellation: @Sendable () -> Void
     }
@@ -431,6 +431,13 @@ final class RemoteServerBrowsingService {
             )
             return result
         } catch {
+            // A cancelled transfer surfaces as a connection error; report it as cancellation.
+            if Task.isCancelled {
+                logger.info(
+                    "Remote comic download cancelled provider=\(profile.providerKind.rawValue, privacy: .public) server=\(profile.id.uuidString, privacy: .public) path=\(logPath, privacy: .public)"
+                )
+                throw CancellationError()
+            }
             let errorDescription = AppLogSanitizer.errorDescription(error)
             logger.error(
                 "Remote comic download failed provider=\(profile.providerKind.rawValue, privacy: .public) server=\(profile.id.uuidString, privacy: .public) path=\(logPath, privacy: .public) error=\(errorDescription, privacy: .public)"
@@ -1210,8 +1217,13 @@ final class RemoteServerBrowsingService {
                 for: profile,
                 displayPath: reference.path,
                 isDirectory: false
-            ),
-                  let authorizationHeader = try? resolvedAuthorizationHeader(for: profile) else {
+            ) else {
+                return nil
+            }
+            let authorizationHeader: String?
+            do {
+                authorizationHeader = try resolvedAuthorizationHeader(for: profile)
+            } catch {
                 return nil
             }
 
@@ -1651,7 +1663,7 @@ final class RemoteServerBrowsingService {
             return nil
         }
 
-        return makeImageThumbnail(from: imageData, maxPixelSize: maxPixelSize)
+        return await RemoteThumbnailImageDecoder.image(from: imageData, maxPixelSize: maxPixelSize)
     }
 
     private func resolvedImageDirectoryCoverPath(
@@ -1700,14 +1712,17 @@ final class RemoteServerBrowsingService {
                 for: profile,
                 displayPath: displayPath,
                 isDirectory: false
-            ),
-            let authorizationHeader = try? resolvedAuthorizationHeader(for: profile) else {
+            ) else {
                 return nil
             }
-            return try? await webDAVClient.downloadData(
-                from: fileURL,
-                authorizationHeader: authorizationHeader
-            )
+            do {
+                return try await webDAVClient.downloadData(
+                    from: fileURL,
+                    authorizationHeader: try resolvedAuthorizationHeader(for: profile)
+                )
+            } catch {
+                return nil
+            }
         }
     }
 
@@ -1730,12 +1745,12 @@ final class RemoteServerBrowsingService {
                 for: profile,
                 displayPath: probePath,
                 isDirectory: false
-              ),
-              let authorizationHeader = try? resolvedAuthorizationHeader(for: profile) else {
+              ) else {
             return true
         }
 
         do {
+            let authorizationHeader = try resolvedAuthorizationHeader(for: profile)
             let isSupported = try await webDAVClient.supportsRangeRequests(
                 from: probeURL,
                 authorizationHeader: authorizationHeader
@@ -1759,30 +1774,6 @@ final class RemoteServerBrowsingService {
             }
             return true
         }
-    }
-
-    private func makeImageThumbnail(from data: Data, maxPixelSize: Int) -> UIImage? {
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let imageSource = CGImageSourceCreateWithData(data as CFData, options) else {
-            return UIImage(data: data)
-        }
-
-        let thumbnailOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ]
-
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(
-            imageSource,
-            0,
-            thumbnailOptions as CFDictionary
-        ) else {
-            return UIImage(data: data)
-        }
-
-        return UIImage(cgImage: cgImage)
     }
 
     private func withConnectedSMBClient<T>(
@@ -2166,19 +2157,23 @@ final class RemoteServerBrowsingService {
 
     func registerAutomaticCacheTask(
         for reference: RemoteComicFileReference,
+        taskID: UUID,
         cancellation: @escaping @Sendable () -> Void
     ) {
         automaticCacheTaskLock.lock()
         automaticCacheTaskRecords[reference.id] = AutomaticCacheTaskRecord(
+            taskID: taskID,
             serverID: reference.serverID,
             cancellation: cancellation
         )
         automaticCacheTaskLock.unlock()
     }
 
-    func unregisterAutomaticCacheTask(for reference: RemoteComicFileReference) {
+    func unregisterAutomaticCacheTask(for reference: RemoteComicFileReference, taskID: UUID) {
         automaticCacheTaskLock.lock()
-        automaticCacheTaskRecords.removeValue(forKey: reference.id)
+        if automaticCacheTaskRecords[reference.id]?.taskID == taskID {
+            automaticCacheTaskRecords.removeValue(forKey: reference.id)
+        }
         automaticCacheTaskLock.unlock()
     }
 

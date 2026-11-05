@@ -30,6 +30,9 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
     private var loadTask: Task<Void, Never>?
     private var loadWatchdogTask: Task<Void, Never>?
     private var backgroundDownloadTask: Task<Void, Never>?
+    private var backgroundDownloadToken: UUID?
+    private var firstPageShownSessionID: String?
+    private var hasClosed = false
     private var noticeDismissalTask: Task<Void, Never>?
     private var saveCurrentPageTask: Task<Void, Never>?
     private var saveCurrentPageToken: UUID?
@@ -269,6 +272,9 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
             return
         }
 
+        hasClosed = false
+        cancelBackgroundDownload()
+        firstPageShownSessionID = nil
         alert = nil
         loadTask?.cancel()
         loadWatchdogTask?.cancel()
@@ -332,6 +338,29 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
 
     func persistCurrentProgress() {
         persistProgress(force: true)
+    }
+
+    func readerDidClose() {
+        hasClosed = true
+        persistCurrentProgress()
+        cancelBackgroundDownload()
+    }
+
+    func firstPageShown(documentIdentity: String?) {
+        guard !hasClosed, !isLoading, documentIdentity == self.documentIdentity,
+              let session = activeSession, firstPageShownSessionID != session.id else {
+            return
+        }
+        firstPageShownSessionID = session.id
+        startBackgroundDownloadIfNeeded(for: session)
+    }
+
+    private func cancelBackgroundDownload() {
+        backgroundDownloadTask?.cancel()
+        backgroundDownloadTask = nil
+        backgroundDownloadToken = nil
+        backgroundDownloadProgress = nil
+        remoteRefreshToken = nil
     }
 
     func cancelOpening() {
@@ -693,57 +722,55 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
             return
         }
 
+        let service = dependencies.remoteServerBrowsingService
         let token = UUID()
         remoteRefreshToken = token
         backgroundDownloadProgress = 0
         let task = Task { [weak self] in
-            guard let self else {
-                return
-            }
             defer {
-                dependencies.remoteServerBrowsingService.unregisterAutomaticCacheTask(for: context.reference)
-                Task { @MainActor in
-                    if self.remoteRefreshToken == token {
-                        self.remoteRefreshToken = nil
-                    }
-                    self.backgroundDownloadTask = nil
-                    self.backgroundDownloadProgress = nil
+                service.unregisterAutomaticCacheTask(for: context.reference, taskID: token)
+                if self?.remoteRefreshToken == token {
+                    self?.remoteRefreshToken = nil
+                    self?.backgroundDownloadTask = nil
+                    self?.backgroundDownloadProgress = nil
                 }
             }
 
             do {
-                let result = try await dependencies.remoteServerBrowsingService.downloadComicFile(
+                try Task.checkCancellation()
+                let result = try await service.downloadComicFile(
                     for: context.profile,
                     reference: context.reference,
                     forceRefresh: true,
-                    progressHandler: { progress in
-                        Task { @MainActor in
-                            guard self.remoteRefreshToken == token else {
+                    progressHandler: { [weak self] progress in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.remoteRefreshToken == token else {
                                 return
                             }
                             self.backgroundDownloadProgress = progress
                         }
                     }
                 )
-                guard !Task.isCancelled, remoteRefreshToken == token else {
+                guard !Task.isCancelled, let self, self.remoteRefreshToken == token else {
                     return
                 }
-                noticeMessage = noticeMessage(for: result.source)
-                scheduleNoticeDismissalIfNeeded()
+                self.noticeMessage = self.noticeMessage(for: result.source)
+                self.scheduleNoticeDismissalIfNeeded()
             } catch {
-                guard !Task.isCancelled, remoteRefreshToken == token else {
+                guard !Task.isCancelled, let self, self.remoteRefreshToken == token else {
                     return
                 }
-                alert = AppAlertState(
+                self.alert = AppAlertState(
                     title: String(localized: "Failed to Refresh Remote Comic"),
                     message: error.userFacingMessage
                 )
             }
         }
         backgroundDownloadTask = task
-        dependencies.remoteServerBrowsingService.registerAutomaticCacheTask(
+        service.registerAutomaticCacheTask(
             for: context.reference,
-            cancellation: { [task] in task.cancel() }
+            taskID: token,
+            cancellation: { task.cancel() }
         )
     }
 
@@ -764,7 +791,6 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
             "Reader open completed session=\(session.id, privacy: .public) scope=\(Self.logSessionScope(session), privacy: .public) pages=\(document.pageCount ?? -1) path=\(documentPath, privacy: .public)"
         )
         persistProgress()
-        startBackgroundDownloadIfNeeded(for: session)
     }
 
     private func failOpen(_ error: Error, token: UUID) {
@@ -806,10 +832,8 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
         let isReplacingSession = replacingCurrentDocument && previousSession?.id != session.id
 
         if isReplacingSession {
-            backgroundDownloadTask?.cancel()
-            backgroundDownloadTask = nil
-            backgroundDownloadProgress = nil
-            remoteRefreshToken = nil
+            cancelBackgroundDownload()
+            firstPageShownSessionID = nil
         }
 
         activeSession = session
@@ -857,7 +881,7 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
     }
 
     private func startBackgroundDownloadIfNeeded(for session: ComicReaderSession) {
-        guard session.shouldStartBackgroundDownload,
+        guard !hasClosed, session.shouldStartBackgroundDownload,
               dependencies.remoteCachePolicyStore.loadDownloadsFullCopyWhileReading(),
               let context = session.remoteContext,
               backgroundDownloadTask == nil else {
@@ -866,62 +890,50 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
 
         backgroundDownloadProgress = 0
         let sessionID = session.id
+        let service = dependencies.remoteServerBrowsingService
+        let token = UUID()
+        backgroundDownloadToken = token
         let task = Task(priority: .utility) { [weak self] in
-            guard let self else {
-                return
-            }
             defer {
-                dependencies.remoteServerBrowsingService.unregisterAutomaticCacheTask(for: context.reference)
-                Task { @MainActor in
-                    guard self.activeSession?.id == sessionID else {
-                        return
-                    }
-                    self.backgroundDownloadTask = nil
-                    self.backgroundDownloadProgress = nil
+                service.unregisterAutomaticCacheTask(for: context.reference, taskID: token)
+                if self?.backgroundDownloadToken == token {
+                    self?.backgroundDownloadTask = nil
+                    self?.backgroundDownloadToken = nil
+                    self?.backgroundDownloadProgress = nil
                 }
             }
 
-            try? await Task.sleep(nanoseconds: 750_000_000)
-            guard !Task.isCancelled else {
-                return
-            }
-
             do {
-                _ = try await dependencies.remoteServerBrowsingService.downloadComicFile(
+                try Task.checkCancellation()
+                _ = try await service.downloadComicFile(
                     for: context.profile,
                     reference: context.reference,
-                    progressHandler: { progress in
-                        Task { @MainActor in
-                            guard self.activeSession?.id == sessionID else {
+                    progressHandler: { [weak self] progress in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.activeSession?.id == sessionID,
+                                  self.backgroundDownloadToken == token else {
                                 return
                             }
                             self.backgroundDownloadProgress = progress
                         }
                     }
                 )
-                guard !Task.isCancelled else {
+                guard !Task.isCancelled, let self,
+                      self.activeSession?.id == sessionID,
+                      self.backgroundDownloadToken == token else {
                     return
                 }
-                await MainActor.run {
-                    guard self.activeSession?.id == sessionID else {
-                        return
-                    }
-                    self.noticeMessage = String(localized: "Downloaded copy ready.")
-                    self.scheduleNoticeDismissalIfNeeded()
-                }
+                self.noticeMessage = String(localized: "Downloaded copy ready.")
+                self.scheduleNoticeDismissalIfNeeded()
             } catch {
-                await MainActor.run {
-                    guard self.activeSession?.id == sessionID else {
-                        return
-                    }
-                    self.backgroundDownloadProgress = nil
-                }
+                // Automatic caching is best effort; the streaming session stays usable.
             }
         }
 
         backgroundDownloadTask = task
-        dependencies.remoteServerBrowsingService.registerAutomaticCacheTask(
+        service.registerAutomaticCacheTask(
             for: context.reference,
+            taskID: token,
             cancellation: { task.cancel() }
         )
     }
@@ -1026,6 +1038,8 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
 
         persistProgress(force: true)
         persistLayoutPreferences()
+        cancelBackgroundDownload()
+        firstPageShownSessionID = nil
 
         let previousSession = activeSession
         let previousDocument = activeDocument

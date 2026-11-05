@@ -38,7 +38,8 @@ struct ComicReaderView: View {
     init(
         request: ComicOpenRequest,
         dependencies: AppDependencies,
-        heroContext: ReaderHeroContext
+        heroContext: ReaderHeroContext,
+        viewModel: ComicReaderViewModel
     ) {
         self.dependencies = dependencies
         self.heroContext = heroContext
@@ -64,12 +65,7 @@ struct ComicReaderView: View {
             initialPageIndex: request.fallbackPageIndex,
             layout: initialLayout
         )
-        _viewModel = StateObject(
-            wrappedValue: ComicReaderViewModel(
-                request: request,
-                dependencies: dependencies
-            )
-        )
+        _viewModel = StateObject(wrappedValue: viewModel)
         _readerSession = StateObject(
             wrappedValue: ReaderSessionController(descriptor: initialDescriptor)
         )
@@ -323,8 +319,11 @@ struct ComicReaderView: View {
                 }
             },
             onFirstPageShown: {
+                let documentIdentity = "\(document.fileURL.path)#\(document.pageCount ?? -1)"
                 DispatchQueue.main.async {
+                    guard documentIdentity == viewModel.documentIdentity else { return }
                     markFirstPageShown()
+                    viewModel.firstPageShown(documentIdentity: documentIdentity)
                 }
             }
         ) { unsupportedDocument in

@@ -294,13 +294,8 @@ final class RemoteComicThumbnailPipeline {
                     cost: Self.cacheCost(for: legacyDiskCachedImage)
                 )
                 promoteToTransitionCache(legacyDiskCachedImage, for: reference)
-                if let thumbnailData = Self.encodedThumbnailData(from: legacyDiskCachedImage) {
-                    try? diskCache.storeEncodedThumbnailData(
-                        thumbnailData,
-                        at: diskURL,
-                        generation: diskCacheGeneration
-                    )
-                }
+                await diskCache.storeThumbnailImage(legacyDiskCachedImage, at: diskURL, generation: diskCacheGeneration)
+                guard requestGeneration == cacheGeneration else { return nil }
                 diskCache.touchCachedThumbnail(at: legacyDiskURL)
                 return legacyDiskCachedImage
             }
@@ -671,14 +666,6 @@ final class RemoteComicThumbnailPipeline {
         Int(max(image.size.width, image.size.height) * image.scale)
     }
 
-    private static func encodedThumbnailData(from image: UIImage) -> Data? {
-        if let jpegData = image.jpegData(compressionQuality: 0.82) {
-            return jpegData
-        }
-
-        return image.pngData()
-    }
-
     private func promoteToTransitionCache(_ image: UIImage, for reference: RemoteComicFileReference) {
         let hqKey = Self.itemQualityCacheKey(for: reference) as NSString
         let newPixels = Self.pixelSize(for: image)
@@ -865,6 +852,19 @@ final class RemoteThumbnailDiskCacheStore: @unchecked Sendable {
         }
 
         return UIImage(cgImage: decodedThumbnail)
+    }
+
+    nonisolated func storeThumbnailImage(_ image: UIImage, at fileURL: URL, generation: UInt64) async {
+        await withCheckedContinuation { continuation in
+            maintenanceQueue.async { [self] in
+                autoreleasepool {
+                    if let data = image.jpegData(compressionQuality: 0.82) ?? image.pngData() {
+                        try? storeEncodedThumbnailData(data, at: fileURL, generation: generation)
+                    }
+                }
+                continuation.resume()
+            }
+        }
     }
 
     nonisolated func storeEncodedThumbnailData(
@@ -1128,7 +1128,6 @@ final class RemoteThumbnailDiskCacheStore: @unchecked Sendable {
         defer { touchStateLock.unlock() }
         return body()
     }
-
 }
 
 private struct RemoteComicThumbnailWorker {
@@ -1161,13 +1160,7 @@ private struct RemoteComicThumbnailWorker {
                 return nil
             }
 
-            if let thumbnailData = Self.encodedThumbnailData(from: cachedImage) {
-                try? diskCache.storeEncodedThumbnailData(
-                    thumbnailData,
-                    at: diskURL,
-                    generation: diskCacheGeneration
-                )
-            }
+            await diskCache.storeThumbnailImage(cachedImage, at: diskURL, generation: diskCacheGeneration)
             return cachedImage
         }
 
@@ -1178,26 +1171,14 @@ private struct RemoteComicThumbnailWorker {
                 return nil
             }
 
-            if let thumbnailData = Self.encodedThumbnailData(from: cachedImage) {
-                try? diskCache.storeEncodedThumbnailData(
-                    thumbnailData,
-                    at: diskURL,
-                    generation: diskCacheGeneration
-                )
-            }
+            await diskCache.storeThumbnailImage(cachedImage, at: diskURL, generation: diskCacheGeneration)
             return cachedImage
         }
 
         if prefersLocalCache,
            let cachedFileURL = await browsingService.cachedFileURLIfAvailable(for: reference),
            let cachedImage = await Self.extractThumbnail(from: cachedFileURL, maxPixelSize: maxPixelSize) {
-            if let thumbnailData = Self.encodedThumbnailData(from: cachedImage) {
-                try? diskCache.storeEncodedThumbnailData(
-                    thumbnailData,
-                    at: diskURL,
-                    generation: diskCacheGeneration
-                )
-            }
+            await diskCache.storeThumbnailImage(cachedImage, at: diskURL, generation: diskCacheGeneration)
             return cachedImage
         }
 
@@ -1213,25 +1194,13 @@ private struct RemoteComicThumbnailWorker {
                reference: reference,
                maxPixelSize: maxPixelSize
            ) {
-            if let thumbnailData = Self.encodedThumbnailData(from: remoteImage) {
-                try? diskCache.storeEncodedThumbnailData(
-                    thumbnailData,
-                    at: diskURL,
-                    generation: diskCacheGeneration
-                )
-            }
+            await diskCache.storeThumbnailImage(remoteImage, at: diskURL, generation: diskCacheGeneration)
             return remoteImage
         }
 
         if let cachedFileURL = await browsingService.cachedFileURLIfAvailable(for: reference),
            let cachedImage = await Self.extractThumbnail(from: cachedFileURL, maxPixelSize: maxPixelSize) {
-            if let thumbnailData = Self.encodedThumbnailData(from: cachedImage) {
-                try? diskCache.storeEncodedThumbnailData(
-                    thumbnailData,
-                    at: diskURL,
-                    generation: diskCacheGeneration
-                )
-            }
+            await diskCache.storeThumbnailImage(cachedImage, at: diskURL, generation: diskCacheGeneration)
             return cachedImage
         }
 
@@ -1280,14 +1249,6 @@ private struct RemoteComicThumbnailWorker {
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
-    }
-
-    nonisolated private static func encodedThumbnailData(from image: UIImage) -> Data? {
-        if let jpegData = image.jpegData(compressionQuality: 0.82) {
-            return jpegData
-        }
-
-        return image.pngData()
     }
 }
 

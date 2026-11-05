@@ -65,16 +65,21 @@ final class UIKitPresentationCoordinator {
             coverImage: previewImage,
             landsAtTop: layout.pagingMode == .verticalContinuous && request.fallbackPageIndex == 0
         )
+        let viewModel = ComicReaderViewModel(request: request, dependencies: dependencies)
         let content = AnyView(
             ComicReaderView(
                 request: request,
                 dependencies: dependencies,
-                heroContext: heroContext
+                heroContext: heroContext,
+                viewModel: viewModel
             )
                 .environment(\.appPresenter, self)
         )
 
-        presentReader(content: content, heroContext: heroContext, onDismiss: onDismiss)
+        presentReader(content: content, heroContext: heroContext) { [weak viewModel] in
+            viewModel?.readerDidClose()
+            onDismiss?()
+        }
     }
 
     func presentSheet(_ route: AppSheetRoute) {

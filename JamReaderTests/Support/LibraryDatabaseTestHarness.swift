@@ -4,6 +4,26 @@ import Foundation
 final class TestApplicationSupportFileManager: FileManager {
     private let applicationSupportRootURL: URL
 
+    nonisolated private let accessLock = NSLock()
+    nonisolated(unsafe) private var readOnlyPaths: Set<String> = []
+    nonisolated(unsafe) private var writableChecks = 0
+
+    nonisolated var writableCheckCount: Int {
+        accessLock.withLock { writableChecks }
+    }
+
+    nonisolated func setReadOnly(_ path: String) {
+        _ = accessLock.withLock { readOnlyPaths.insert(path) }
+    }
+
+    nonisolated override func isWritableFile(atPath path: String) -> Bool {
+        let isReadOnly = accessLock.withLock {
+            writableChecks += 1
+            return readOnlyPaths.contains(path)
+        }
+        return !isReadOnly && super.isWritableFile(atPath: path)
+    }
+
     init(applicationSupportRootURL: URL) {
         self.applicationSupportRootURL = applicationSupportRootURL
         super.init()

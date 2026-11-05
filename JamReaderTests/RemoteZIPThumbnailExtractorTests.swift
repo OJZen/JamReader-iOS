@@ -2,6 +2,7 @@ import UIKit
 import XCTest
 @testable import JamReader
 
+@MainActor
 final class RemoteZIPThumbnailExtractorTests: XCTestCase {
     func testCoverReadsOnlyItsOwnLocalHeaderHoweverManyPagesTheArchiveHas() async throws {
         let cover = try XCTUnwrap(makePage().pngData())
@@ -16,6 +17,73 @@ final class RemoteZIPThumbnailExtractorTests: XCTestCase {
         XCTAssertEqual(thumbnail.size, CGSize(width: 20, height: 30))
         // End record, central directory, the cover's local header and its data.
         XCTAssertEqual(reader.readCount, 4)
+    }
+
+    func testConcurrentStreamingPageReadsShareOneReadWhenAWaiterIsCancelled() async throws {
+        let bytes = Data("page bytes".utf8)
+        let started = expectation(description: "Page read started")
+        let reader = SuspendedZIPReader(data: makeZIP(pages: [("001.png", bytes)]), started: started)
+        let document = try await RemoteZIPArchiveReader().loadDocument(
+            from: reader,
+            documentURL: URL(fileURLWithPath: "/\(UUID().uuidString)/book.cbz")
+        )
+        let source = document.pageSource
+        let first = Task { try await source.dataForPage(at: 0) }
+        await fulfillment(of: [started], timeout: 2)
+        let secondStarted = expectation(description: "Second waiter started")
+        let second = Task {
+            secondStarted.fulfill()
+            return try await source.dataForPage(at: 0)
+        }
+        await fulfillment(of: [secondStarted], timeout: 2)
+        // Leave the network read suspended while both callers enter the page source.
+        try await Task.sleep(for: .milliseconds(30))
+        first.cancel()
+        reader.resume()
+
+        let data = try await second.value
+        XCTAssertEqual(data, bytes)
+        do {
+            _ = try await first.value
+            XCTFail("The cancelled waiter should not publish a page")
+        } catch is CancellationError {
+        }
+        XCTAssertEqual(reader.pageReadCount, 1)
+        await source.close()
+    }
+
+    func testFailedStreamingPageReadCanBeRetried() async throws {
+        let bytes = Data("page bytes".utf8)
+        let started = expectation(description: "Failing page read started")
+        let reader = SuspendedZIPReader(data: makeZIP(pages: [("001.png", bytes)]), started: started)
+        let document = try await RemoteZIPArchiveReader().loadDocument(
+            from: reader,
+            documentURL: URL(fileURLWithPath: "/\(UUID().uuidString)/book.cbz")
+        )
+        let source = document.pageSource
+        let first = Task { try await source.dataForPage(at: 0) }
+        await fulfillment(of: [started], timeout: 2)
+        reader.resume(failing: true)
+        do {
+            _ = try await first.value
+            XCTFail("The injected read error should propagate")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .networkConnectionLost)
+        }
+
+        let data = try await source.dataForPage(at: 0)
+        XCTAssertEqual(data, bytes)
+        XCTAssertEqual(reader.pageReadCount, 2)
+        await source.close()
+    }
+
+    func testUnreadableCoverKeepsItsExtractionError() async throws {
+        let reader = CountingZIPReader(data: makeZIP(pages: [("001.png", Data("invalid image".utf8))]))
+        do {
+            _ = try await RemoteZIPThumbnailExtractor(fileReader: reader).extractThumbnail(maxPixelSize: 30)
+            XCTFail("Unreadable images must fail")
+        } catch RemoteZIPThumbnailExtractionError.unreadableImage {
+        }
     }
 
     private func makePage() -> UIImage {
@@ -82,4 +150,46 @@ private final class CountingZIPReader: RemoteRandomAccessFileReader {
     }
 
     func close() async throws {}
+}
+
+private final class SuspendedZIPReader: RemoteRandomAccessFileReader {
+    private let data: Data
+    private let started: XCTestExpectation
+    private var pendingRead: CheckedContinuation<Void, Error>?
+    private(set) var pageReadCount = 0
+
+    init(data: Data, started: XCTestExpectation) {
+        self.data = data
+        self.started = started
+    }
+
+    var fileSize: UInt64 { get async throws { UInt64(data.count) } }
+
+    func read(offset: UInt64, length: UInt32) async throws -> Data {
+        // The fixture's local header, name and extra field occupy 41 bytes.
+        if offset == 41 {
+            pageReadCount += 1
+            if pageReadCount == 1 {
+                try await withCheckedThrowingContinuation { continuation in
+                    pendingRead = continuation
+                    started.fulfill()
+                }
+            }
+        }
+        return data.subdata(in: Int(offset)..<(Int(offset) + Int(length)))
+    }
+
+    func resume(failing: Bool = false) {
+        if failing {
+            pendingRead?.resume(throwing: URLError(.networkConnectionLost))
+        } else {
+            pendingRead?.resume()
+        }
+        pendingRead = nil
+    }
+
+    func close() async throws {
+        pendingRead?.resume(throwing: CancellationError())
+        pendingRead = nil
+    }
 }

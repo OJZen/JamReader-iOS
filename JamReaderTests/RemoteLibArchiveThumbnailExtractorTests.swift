@@ -28,6 +28,24 @@ final class RemoteLibArchiveThumbnailExtractorTests: XCTestCase {
         }
     }
 
+    func testTARCoverUsesTargetPixelSize() async throws {
+        let reader = MainActorArchiveReader(
+            data: makeTAR(name: "001.png", contents: try XCTUnwrap(makePage().pngData()))
+        )
+        let thumbnail = try await RemoteTARThumbnailExtractor(fileReader: reader)
+            .extractThumbnail(maxPixelSize: 30)
+        XCTAssertEqual(thumbnail.size, CGSize(width: 20, height: 30))
+    }
+
+    func testUnreadableTARCoverKeepsItsExtractionError() async throws {
+        let reader = MainActorArchiveReader(data: makeTAR(name: "001.png", contents: Data("invalid".utf8)))
+        do {
+            _ = try await RemoteTARThumbnailExtractor(fileReader: reader).extractThumbnail(maxPixelSize: 30)
+            XCTFail("Unreadable images must fail")
+        } catch RemoteTARThumbnailExtractionError.unreadableImage {
+        }
+    }
+
     private func makePage() -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

@@ -107,6 +107,8 @@ Requirements:
 
 ### 2.8 Local Library Regression Entry Points
 
+Library Browser, special collections, and organization collections store removal availability during load and refresh; Library Browser also stores import availability. Cells, menus, and toolbars only read that snapshot; returning to the page or refreshing renews it. Removal and import services still validate source access when an action runs. Keep storage/SQLite checks out of SwiftUI rendering and cell configuration.
+
 Choose `LibraryScannerDatabaseTests`, `LibraryComicDeletionTransactionTests`, `LibraryComicRemovalServiceTests`, and `LibraryListViewModelPersistenceTests` according to the change. Add matching regression tests when adding or fixing persistence, isolation, rollback, or deletion logic. See [section 12](#12-minimum-regression-checklist) for manual scenarios.
 
 ## 3. Import Pipeline
@@ -178,7 +180,9 @@ Current policy:
 
 An SMB streaming reader connection may expire after the screen stays off for a long time. On a transport disconnect, expired session, or invalid file handle, `ManagedSMBRemoteFileReader` coalesces reconnect attempts, signs in again, connects to the share, opens the same path, and retries the original byte range once. It does not reconnect for permission, authentication, or path errors, or explicit cancellation. A changed file size after reconnection causes the read to be rejected, so the old ZIP index is not reused. Closing the reader must cancel reconnection and release new connections that arrive late. When a full ZIP copy has downloaded, full page reads prefer local data. These recovery steps must not rebuild the document or navigation stack, or reset the page number.
 
-Do not download a full file from no-Range WebDAV just to show a cover.
+Do not download a full file from no-Range WebDAV just to show a cover. Guest WebDAV requests pass a nil Authorization header; only credential resolution errors should stop a cover read or range probe.
+
+`RemoteZIPArchivePageSource` coalesces concurrent reads by page index, including cache lookup, local-header reads, and payload reads. Completion or failure removes the in-flight task; cancelling one waiter does not cancel the shared read. Closing the source cancels all shared reads. Automatic full-copy downloading starts from the actual `onFirstPageShown` callback, subject to the user's setting, rather than an opening timer; the opening-cover timeout does not start it.
 
 ### 4.2 Prefetch PDF Covers Conservatively
 
@@ -206,7 +210,7 @@ Reasons:
 
 `LibraryComicMetadataExtractor` finds and validates an image with the same base name in the local directory and prefers it as the cover. If no valid image exists, it falls back to the format's own extraction pipeline.
 
-Remote `fetchDirectThumbnail` currently extracts from an image comic directory's `coverPath` or an archive. It does not look for a same-name image beside the archive. Do not describe local sidecar behavior as an implemented remote capability. See [9.4](#94-cover-quality-problems-usually-come-from-cache-size-and-display-mode-changes) for display-quality issues.
+Remote `fetchDirectThumbnail` currently extracts from an image comic directory's `coverPath` or an archive. ZIP/TAR and image-directory covers use `RemoteThumbnailImageDecoder` on its utility queue for ImageIO target-size decoding; keep network reads in their existing layer. Thumbnail JPEG/PNG encoding and atomic disk stores run on the disk cache's maintenance queue, retaining generation checks. Unreadable archive images retain their extraction errors. It does not look for a same-name image beside the archive. Do not describe local sidecar behavior as an implemented remote capability. See [9.4](#94-cover-quality-problems-usually-come-from-cache-size-and-display-mode-changes) for display-quality issues.
 
 ### 4.5 Remote Cache Must Have Active Leases
 
@@ -309,6 +313,9 @@ Requirements:
 - Generate a new token for each comic open.
 - Check the token before writing back async results.
 - Cancel old tasks when switching comics, closing the reader, or reopening it.
+- Reader cache tasks capture the service/context and reach the ViewModel weakly for publication. The UIKit reader's definitive dismissal callback cancels them; ordinary `onDisappear` still only saves progress. Reopening and switching sessions also cancel them. Do not tie cancellation to transient sheets or cancel required opening downloads or explicit Save Offline Copy work.
+- Cache-task cleanup unregisters by task identity so a cancelled task cannot unregister its replacement. Stale progress and completion must not clear a newer task.
+- `downloadComicFile` rethrows a cancelled transfer as `CancellationError` and logs it at info level, so callers take their cancellation path instead of reporting a connection failure.
 - Background cache completion must not reset the current page number.
 
 ### 5.5 Reading Progress Updates Must Reach Lists

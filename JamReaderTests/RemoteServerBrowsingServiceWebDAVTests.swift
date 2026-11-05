@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import JamReader
 
@@ -199,6 +200,56 @@ final class RemoteServerBrowsingServiceWebDAVTests: XCTestCase {
         XCTAssertEqual(items.first?.path, "/Nested/Folder/Book.pdf")
         XCTAssertEqual(items.first?.kind, .comicFile)
         XCTAssertEqual(URLProtocolStub.recordedRequests().count, 1)
+    }
+
+    func testGuestProfileProbesRangesAndFetchesImageDirectoryCoverWithoutAuthorization() async throws {
+        let profile = makeWebDAVProfile()
+        let service = makeService()
+        let reference = RemoteComicFileReference(
+            serverID: profile.id,
+            providerKind: .webdav,
+            shareName: profile.shareName,
+            cacheScopeKey: profile.remoteCacheScopeKey,
+            path: "/Image Book",
+            fileName: "Image Book",
+            fileSize: nil,
+            modifiedAt: nil,
+            contentKind: .imageDirectory,
+            pageCountHint: 1,
+            coverPath: "/Image Book/001.png"
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 120), format: format).image {
+            UIColor.blue.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 80, height: 120))
+        }
+        let imageData = try XCTUnwrap(image.pngData())
+        URLProtocolStub.setHandler { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/dav/comics/Image Book/001.png")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let isProbe = request.value(forHTTPHeaderField: "Range") == "bytes=0-0"
+            return (
+                HTTPURLResponse(
+                    url: request.url!,
+                    statusCode: isProbe ? 206 : 200,
+                    httpVersion: nil,
+                    headerFields: isProbe ? ["Content-Range": "bytes 0-0/\(imageData.count)"] : nil
+                )!,
+                isProbe ? Data(imageData.prefix(1)) : imageData
+            )
+        }
+
+        let allowsCovers = await service.allowsRemoteThumbnailFetch(for: profile, reference: reference)
+        XCTAssertTrue(allowsCovers)
+        let thumbnail = await service.fetchDirectThumbnail(for: profile, reference: reference, maxPixelSize: 30)
+
+        XCTAssertEqual(thumbnail?.size, CGSize(width: 20, height: 30))
+        let requests = URLProtocolStub.recordedRequests()
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Range"), "bytes=0-0")
+        XCTAssertNil(requests.last?.value(forHTTPHeaderField: "Range"))
     }
 
     private func makeService() -> RemoteServerBrowsingService {

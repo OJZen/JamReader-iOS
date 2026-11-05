@@ -55,9 +55,7 @@ final class LibraryOrganizationCollectionDetailViewModel: ObservableObject, Load
         collection.countText
     }
 
-    var canRemoveComics: Bool {
-        comicRemovalService.canRemoveComics(from: descriptor)
-    }
+    @Published private(set) var canRemoveComics = false
 
     func updateCollection(
         name: String,
@@ -327,6 +325,7 @@ final class LibraryOrganizationCollectionDetailViewModel: ObservableObject, Load
             return
         }
 
+        canRemoveComics = comicRemovalService.canRemoveComics(from: descriptor)
         isLoading = true
         defer {
             isLoading = false
