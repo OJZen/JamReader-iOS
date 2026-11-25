@@ -6,23 +6,33 @@ struct ReaderPageJumpOverlay: View {
 
     let currentPageNumber: Int
     let pageCount: Int
+    /// The document whose pages the drag preview shows; nil shows no preview.
+    let document: ComicDocument?
+    /// Right to left mirrors the slider: page 1 at the right end.
+    let readingDirection: ReaderReadingDirection
     let onCancel: () -> Void
     let onJump: () -> Void
 
     @FocusState private var isPageFieldFocused: Bool
-    @State private var keyboardLift: CGFloat = 0
+    @State private var keyboardOverlap: CGFloat = 0
     @State private var sliderPageNumber: Double = 1
+    @State private var isDraggingSlider = false
+    @State private var cardHeight: CGFloat = 300
 
     init(
         pageNumberText: Binding<String>,
         currentPageNumber: Int,
         pageCount: Int,
+        document: ComicDocument? = nil,
+        readingDirection: ReaderReadingDirection = .leftToRight,
         onCancel: @escaping () -> Void,
         onJump: @escaping () -> Void
     ) {
         self._pageNumberText = pageNumberText
         self.currentPageNumber = currentPageNumber
         self.pageCount = pageCount
+        self.document = document
+        self.readingDirection = readingDirection
         self.onCancel = onCancel
         self.onJump = onJump
     }
@@ -48,144 +58,200 @@ struct ReaderPageJumpOverlay: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.32)
-                .ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
 
-            ReaderPageJumpKeyboardDismissLayer()
-                .ignoresSafeArea()
+                ReaderPageJumpKeyboardDismissLayer()
+                    .ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text("Go to Page")
-                        .font(AppFont.headline())
-                        .foregroundStyle(.primary)
-
-                    Text("Page \(clampedCurrentPage) of \(maximumPageCount)")
-                        .font(AppFont.footnote(.medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                // Anchored to the bottom, which leaves the room above the
+                // card to the drag preview.
+                VStack(spacing: Self.previewSpacing) {
+                    dragPreview(in: proxy.size)
+                    card
                 }
-
-                TextField("Page", text: $pageNumberText)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .font(AppFont.title3(.semibold).monospacedDigit())
-                    .padding(.horizontal, Spacing.md)
-                    .frame(height: 48)
-                    .background(
-                        RoundedRectangle(cornerRadius: CornerRadius.lg, style: .continuous)
-                            .fill(Color(.secondarySystemBackground))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: CornerRadius.lg, style: .continuous)
-                            .stroke(
-                                isPageFieldFocused ? Color.appReaderAccent.opacity(0.5) : Color.black.opacity(0.08),
-                                lineWidth: isPageFieldFocused ? 1.5 : 1
-                            )
-                    )
-                    .focused($isPageFieldFocused)
-
-                VStack(alignment: .leading, spacing: Spacing.sm) {
-                    HStack(spacing: Spacing.sm) {
-                        Text("Selected")
-                            .font(AppFont.footnote(.medium))
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-
-                        Text("\(selectedPageNumber) / \(maximumPageCount)")
-                            .font(AppFont.footnote(.medium).monospacedDigit())
-                            .foregroundStyle(.primary)
-                    }
-
-                    Slider(
-                        value: $sliderPageNumber,
-                        in: 1...Double(maximumPageCount),
-                        step: 1
-                    ) { editing in
-                        if editing {
-                            isPageFieldFocused = false
-                        }
-                    }
-                    .tint(.appReaderAccent)
-                    .onChange(of: sliderPageNumber) { _, newValue in
-                        let pageNumber = min(max(Int(newValue.rounded()), 1), maximumPageCount)
-                        let updatedText = "\(pageNumber)"
-                        guard pageNumberText != updatedText else {
-                            return
-                        }
-
-                        pageNumberText = updatedText
-                    }
-                }
-
-                HStack(spacing: Spacing.sm) {
-                    Button("Cancel", action: onCancel)
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-
-                    Button("OK", action: onJump)
-                        .buttonStyle(.borderedProminent)
-                        .tint(.appJam)
-                        .controlSize(.large)
-                        .disabled(!isValidPageNumber)
-                }
+                .padding(.bottom, bottomInset)
+                .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isDraggingSlider)
             }
-            .padding(Spacing.lg)
-            .frame(maxWidth: 320)
-            .background(
-                RoundedRectangle(cornerRadius: CornerRadius.xl, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CornerRadius.xl, style: .continuous)
-                    .stroke(Color.black.opacity(0.08), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
-            .padding(.horizontal, Spacing.xl)
-            .offset(y: -keyboardLift)
-            .overlayTransition(true)
-            .onAppear {
-                synchronizeSliderSelection(with: pageNumberText)
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 180_000_000)
-                    isPageFieldFocused = true
-                }
-            }
-            .onChange(of: pageNumberText) { _, newValue in
-                synchronizeSliderSelection(with: newValue)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
-                updateKeyboardLift(from: notification)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { notification in
-                updateKeyboardLift(from: notification)
-            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .transition(.opacity.combined(with: .scale(scale: 0.95)))
     }
 
-    private func updateKeyboardLift(from notification: Notification) {
+    private static let previewSpacing: CGFloat = Spacing.sm
+    /// Below this width the preview is too small to read and is left out.
+    private static let minimumPreviewWidth: CGFloat = 120
+
+    /// Above the keyboard while typing, otherwise inside the bottom safe area.
+    private var bottomInset: CGFloat {
+        max(keyboardOverlap, ReaderPageJumpWindow.safeAreaInsets.bottom) + Spacing.md
+    }
+
+    /// The bottom bar's floating preview, shown only while the slider is dragged.
+    @ViewBuilder
+    private func dragPreview(in size: CGSize) -> some View {
+        if isDraggingSlider, let document {
+            // Sized for where the card rests once the keyboard is gone, so
+            // the preview keeps one size while the card settles.
+            let safeAreaInsets = ReaderPageJumpWindow.safeAreaInsets
+            let availableHeight = size.height
+                - safeAreaInsets.top
+                - safeAreaInsets.bottom
+                - cardHeight
+                - Self.previewSpacing
+                - Spacing.md * 2
+            let previewWidth = min(
+                ReaderFloatingPagePreview.previewWidth(forAvailableWidth: size.width),
+                (availableHeight - ReaderFloatingPagePreview.chromeHeight) / 1.42
+            )
+            if previewWidth >= Self.minimumPreviewWidth {
+                ReaderFloatingPagePreview(
+                    document: document,
+                    pageIndex: selectedPageNumber - 1,
+                    previewWidth: previewWidth
+                )
+                .allowsHitTesting(false)
+                .transition(.scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text("Go to Page")
+                    .font(AppFont.headline())
+                    .foregroundStyle(.primary)
+
+                Text("Page \(clampedCurrentPage) of \(maximumPageCount)")
+                    .font(AppFont.footnote(.medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            TextField("Page", text: $pageNumberText)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(AppFont.title3(.semibold).monospacedDigit())
+                .padding(.horizontal, Spacing.md)
+                .frame(height: 48)
+                .background(
+                    RoundedRectangle(cornerRadius: CornerRadius.lg, style: .continuous)
+                        .fill(Color(.secondarySystemBackground))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: CornerRadius.lg, style: .continuous)
+                        .stroke(
+                            isPageFieldFocused ? Color.appReaderAccent.opacity(0.5) : Color.black.opacity(0.08),
+                            lineWidth: isPageFieldFocused ? 1.5 : 1
+                        )
+                )
+                .focused($isPageFieldFocused)
+
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                HStack(spacing: Spacing.sm) {
+                    Text("Selected")
+                        .font(AppFont.footnote(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Text("\(selectedPageNumber) / \(maximumPageCount)")
+                        .font(AppFont.footnote(.medium).monospacedDigit())
+                        .foregroundStyle(.primary)
+                }
+
+                Slider(
+                    value: $sliderPageNumber,
+                    in: 1...Double(maximumPageCount),
+                    step: 1
+                ) { editing in
+                    if editing {
+                        isPageFieldFocused = false
+                    }
+                    isDraggingSlider = editing
+                }
+                .tint(.appReaderAccent)
+                // Mirrors the track and its fill; the value stays a page number.
+                .environment(
+                    \.layoutDirection,
+                    readingDirection == .rightToLeft ? .rightToLeft : .leftToRight
+                )
+                .onChange(of: sliderPageNumber) { _, newValue in
+                    let pageNumber = min(max(Int(newValue.rounded()), 1), maximumPageCount)
+                    let updatedText = "\(pageNumber)"
+                    guard pageNumberText != updatedText else {
+                        return
+                    }
+
+                    pageNumberText = updatedText
+                }
+            }
+
+            HStack(spacing: Spacing.sm) {
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+
+                Button("OK", action: onJump)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.appJam)
+                    .controlSize(.large)
+                    .disabled(!isValidPageNumber)
+            }
+        }
+        .padding(Spacing.lg)
+        .frame(maxWidth: 320)
+        .background(
+            RoundedRectangle(cornerRadius: CornerRadius.xl, style: .continuous)
+                .fill(.ultraThinMaterial)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CornerRadius.xl, style: .continuous)
+                .stroke(Color.black.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            cardHeight = height
+        }
+        .padding(.horizontal, Spacing.xl)
+        .overlayTransition(true)
+        .onAppear {
+            synchronizeSliderSelection(with: pageNumberText)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                isPageFieldFocused = true
+            }
+        }
+        .onChange(of: pageNumberText) { _, newValue in
+            synchronizeSliderSelection(with: newValue)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+            updateKeyboardOverlap(from: notification)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { notification in
+            updateKeyboardOverlap(from: notification)
+        }
+    }
+
+    private func updateKeyboardOverlap(from notification: Notification) {
         guard let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
             return
         }
 
         // The window, not the screen: iPad multitasking and iPhone Duo windows
         // are smaller than the screen. Without a window there is nothing to lift.
-        guard let windowHeight = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive })?
-            .windows.first(where: \.isKeyWindow)?
-            .bounds.height else {
+        guard let windowHeight = ReaderPageJumpWindow.current?.bounds.height else {
             return
         }
         let overlap = max(0, windowHeight - endFrame.minY)
-        // Re-center the dialog in the available space above the keyboard.
-        let targetLift = overlap > 0 ? overlap * 0.5 : 0
         let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
 
         withAnimation(.easeOut(duration: duration)) {
-            keyboardLift = targetLift
+            keyboardOverlap = overlap
         }
     }
 
@@ -201,6 +267,20 @@ struct ReaderPageJumpOverlay: View {
         }
 
         sliderPageNumber = targetValue
+    }
+}
+
+/// The overlay ignores the safe area, so it reads the window's own insets.
+private enum ReaderPageJumpWindow {
+    static var current: UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })?
+            .windows.first(where: \.isKeyWindow)
+    }
+
+    static var safeAreaInsets: UIEdgeInsets {
+        current?.safeAreaInsets ?? .zero
     }
 }
 

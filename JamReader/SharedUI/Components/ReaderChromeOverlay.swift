@@ -468,6 +468,8 @@ struct ReaderBottomBar: View {
     let pageCount: Int
     let viewportHeight: CGFloat
     let showsThumbnailScrubber: Bool
+    /// Right to left mirrors the thumbnail order only: page 1 at the right end.
+    let readingDirection: ReaderReadingDirection
     let onPageSelected: (Int) -> Void
     let onPageIndicatorTapped: () -> Void
     let onScrubberInteractionChanged: (Bool) -> Void
@@ -483,6 +485,7 @@ struct ReaderBottomBar: View {
         pageCount: Int,
         viewportHeight: CGFloat,
         showsThumbnailScrubber: Bool = true,
+        readingDirection: ReaderReadingDirection = .leftToRight,
         onPageSelected: @escaping (Int) -> Void,
         onPageIndicatorTapped: @escaping () -> Void,
         onScrubberInteractionChanged: @escaping (Bool) -> Void = { _ in }
@@ -492,6 +495,7 @@ struct ReaderBottomBar: View {
         self.pageCount = pageCount
         self.viewportHeight = viewportHeight
         self.showsThumbnailScrubber = showsThumbnailScrubber
+        self.readingDirection = readingDirection
         self.onPageSelected = onPageSelected
         self.onPageIndicatorTapped = onPageIndicatorTapped
         self.onScrubberInteractionChanged = onScrubberInteractionChanged
@@ -528,6 +532,7 @@ struct ReaderBottomBar: View {
                     document: document,
                     pageCount: pageCount,
                     layout: scrubberLayout,
+                    readingDirection: readingDirection,
                     coordinator: scrubberCoordinator
                 ) { pageIndex in
                     onPageSelected(pageIndex + 1)
@@ -603,6 +608,11 @@ struct ReaderBottomBar: View {
                 scrubberCoordinator.realign(to: currentPageIndex)
             }
         }
+        .onChange(of: readingDirection) { _, _ in
+            DispatchQueue.main.async {
+                scrubberCoordinator.realign(to: currentPageIndex)
+            }
+        }
         .onChange(of: scrubberCoordinator.isInteracting) { _, isInteracting in
             DispatchQueue.main.async {
                 onScrubberInteractionChanged(isInteracting)
@@ -656,10 +666,18 @@ private struct ReaderThumbnailScrubber: View {
     let document: ComicDocument
     let pageCount: Int
     let layout: ReaderScrubberLayout
+    let readingDirection: ReaderReadingDirection
     @ObservedObject var coordinator: ReaderThumbnailScrubberCoordinator
     let onPageCommitted: (Int) -> Void
 
     private let coordinateSpaceName = "ReaderThumbnailScrubberSpace"
+
+    /// The page in a slot counted from the left, and the slot of a page: the
+    /// mapping is its own inverse. Right to left only reverses which page a
+    /// slot holds; slots keep their identity, size, spacing and effects.
+    private func page(inSlot slot: Int) -> Int {
+        ReaderPagingDirection.slot(forIndex: slot, count: pageCount, direction: readingDirection)
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -670,7 +688,8 @@ private struct ReaderThumbnailScrubber: View {
                 ZStack {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: layout.itemSpacing) {
-                            ForEach(0..<pageCount, id: \.self) { pageIndex in
+                            ForEach(0..<pageCount, id: \.self) { slot in
+                                let pageIndex = page(inSlot: slot)
                                 Button {
                                     coordinator.commitTap(on: pageIndex)
                                 } label: {
@@ -686,7 +705,7 @@ private struct ReaderThumbnailScrubber: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(Text("Page \(pageIndex + 1)"))
-                                .id(pageIndex)
+                                .id(slot)
                                 .background {
                                     GeometryReader { itemProxy in
                                         Color.clear.preference(
@@ -696,6 +715,10 @@ private struct ReaderThumbnailScrubber: View {
                                         .allowsHitTesting(false)
                                     }
                                 }
+                                // Later pages overlap earlier ones. Slot order
+                                // already gives that left to right; mirrored,
+                                // it has to be stated.
+                                .zIndex(readingDirection == .rightToLeft ? Double(pageIndex) : 0)
                             }
                         }
                         .padding(.horizontal, horizontalInset)
@@ -711,7 +734,9 @@ private struct ReaderThumbnailScrubber: View {
                                 itemStride: layout.itemStride,
                                 onBegan: { coordinator.beginInteraction() },
                                 onEnded: { coordinator.endInteraction() },
-                                onCenteredPageIndexChanged: { coordinator.queueNearestPageIndexUpdate($0) }
+                                onCenteredPageIndexChanged: {
+                                    coordinator.queueNearestPageIndexUpdate(page(inSlot: $0))
+                                }
                             )
                         }
                     }
@@ -754,10 +779,10 @@ private struct ReaderThumbnailScrubber: View {
 
                         if request.animated {
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                scrollProxy.scrollTo(request.pageIndex, anchor: .center)
+                                scrollProxy.scrollTo(page(inSlot: request.pageIndex), anchor: .center)
                             }
                         } else {
-                            scrollProxy.scrollTo(request.pageIndex, anchor: .center)
+                            scrollProxy.scrollTo(page(inSlot: request.pageIndex), anchor: .center)
                         }
                     }
                     .onChange(of: coordinator.commitRequest) { _, request in
@@ -858,10 +883,24 @@ private struct ReaderThumbnailScrubberItem: View {
     }
 }
 
-private struct ReaderFloatingPagePreview: View {
+/// Shared by the bottom bar's scrubber and the page-jump slider.
+struct ReaderFloatingPagePreview: View {
     let document: ComicDocument
     let pageIndex: Int
     let previewWidth: CGFloat
+
+    /// Card height added around the image: padding, caption and spacing.
+    static let chromeHeight: CGFloat = 52
+
+    static func previewWidth(forAvailableWidth availableWidth: CGFloat) -> CGFloat {
+        min(
+            max(
+                availableWidth * ReaderChromeMetrics.floatingPreviewWidthFraction,
+                ReaderChromeMetrics.floatingPreviewMinWidth
+            ),
+            ReaderChromeMetrics.floatingPreviewMaxWidth
+        )
+    }
 
     var body: some View {
         VStack(spacing: 10) {

@@ -8,6 +8,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: ReaderDisplayLayout(pagingMode: .paged, spreadMode: .singlePage),
             supportsImageLayoutControls: true,
             supportsDoublePageSpread: false,
+            supportsReadingDirection: true,
             supportsRotation: true
         )
 
@@ -18,6 +19,30 @@ final class ReaderDisplayPanelTests: XCTestCase {
         XCTAssertFalse(controls.showsSpreadOptions)
         // A single page has no neighbour to space from.
         XCTAssertFalse(controls.showsPageSpacing)
+        // Reading direction is offered at every width.
+        XCTAssertTrue(controls.showsReadingDirection)
+        XCTAssertEqual(
+            controls.footnote,
+            String(localized: "Everything except rotation becomes the default for comics you open later. Reading direction is remembered separately for Manga and for other types.")
+        )
+    }
+
+    func testRenderedPDFShowsReadingDirectionAndRotation() {
+        let controls = ReaderDisplayPanelControls(
+            layout: ReaderDisplayLayout(),
+            supportsImageLayoutControls: false,
+            supportsDoublePageSpread: true,
+            supportsReadingDirection: true,
+            supportsRotation: true
+        )
+
+        XCTAssertFalse(controls.isEmpty)
+        XCTAssertFalse(controls.showsReadingMode)
+        XCTAssertTrue(controls.showsReadingDirection)
+        XCTAssertEqual(
+            controls.footnote,
+            String(localized: "Reading direction is remembered separately for Manga and for other types.")
+        )
     }
 
     func testWidePagedShowsSpreadOptionsOnlyForDoublePages() {
@@ -25,6 +50,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: ReaderDisplayLayout(pagingMode: .paged, spreadMode: .singlePage),
             supportsImageLayoutControls: true,
             supportsDoublePageSpread: true,
+            supportsReadingDirection: true,
             supportsRotation: true
         )
         XCTAssertTrue(single.showsSpreadMode)
@@ -34,6 +60,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: ReaderDisplayLayout(pagingMode: .paged, spreadMode: .doublePage),
             supportsImageLayoutControls: true,
             supportsDoublePageSpread: true,
+            supportsReadingDirection: true,
             supportsRotation: true
         )
         XCTAssertTrue(double.showsSpreadOptions)
@@ -45,6 +72,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: ReaderDisplayLayout(pagingMode: .verticalContinuous),
             supportsImageLayoutControls: true,
             supportsDoublePageSpread: true,
+            supportsReadingDirection: false,
             supportsRotation: false
         )
 
@@ -52,6 +80,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
         XCTAssertTrue(controls.showsPageSpacing)
         XCTAssertFalse(controls.showsSpreadMode)
         XCTAssertFalse(controls.showsFitMode)
+        XCTAssertFalse(controls.showsReadingDirection)
         XCTAssertFalse(controls.showsRotation)
         XCTAssertEqual(
             controls.footnote,
@@ -64,6 +93,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: ReaderDisplayLayout(),
             supportsImageLayoutControls: false,
             supportsDoublePageSpread: true,
+            supportsReadingDirection: false,
             supportsRotation: true
         )
 
@@ -79,6 +109,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: ReaderDisplayLayout(),
             supportsImageLayoutControls: false,
             supportsDoublePageSpread: false,
+            supportsReadingDirection: false,
             supportsRotation: false
         )
 
@@ -104,6 +135,7 @@ final class ReaderDisplayPanelTests: XCTestCase {
             layout: compact,
             supportsImageLayoutControls: true,
             supportsDoublePageSpread: false,
+            supportsReadingDirection: true,
             supportsRotation: true
         )
         XCTAssertFalse(controls.showsSpreadMode)

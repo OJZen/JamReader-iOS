@@ -92,6 +92,11 @@ nonisolated struct ImageSequenceComicDocument: Sendable {
         kind == .comicImages
     }
 
+    /// Comic images and rendered PDF pages; rendered EPUB pages stay left to right.
+    var followsReadingDirection: Bool {
+        usesComicImageLayout || url.pathExtension.lowercased() == "pdf"
+    }
+
     func pageName(at index: Int) -> String? {
         guard pageNames.indices.contains(index) else {
             return nil

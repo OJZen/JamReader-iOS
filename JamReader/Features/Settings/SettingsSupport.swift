@@ -15,9 +15,6 @@ extension ReaderDisplayLayout {
             pagingMode.settingsLocalizedTitle,
             spreadMode.settingsLocalizedTitle
         ]
-        if spreadMode == .doublePage {
-            parts.append(readingDirection.settingsLocalizedTitle)
-        }
         parts.append(fitMode.settingsLocalizedTitle)
         if spreadMode == .doublePage, coverAsSinglePage {
             parts.append(String(localized: "Show First Page Alone"))
@@ -44,17 +41,6 @@ private extension ReaderSpreadMode {
             return String(localized: "Single Page")
         case .doublePage:
             return String(localized: "Double Page")
-        }
-    }
-}
-
-private extension ReaderReadingDirection {
-    var settingsLocalizedTitle: String {
-        switch self {
-        case .leftToRight:
-            return String(localized: "Left to Right")
-        case .rightToLeft:
-            return String(localized: "Right to Left")
         }
     }
 }

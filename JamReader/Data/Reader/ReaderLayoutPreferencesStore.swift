@@ -11,7 +11,8 @@ final class ReaderLayoutPreferencesStore {
     private static let storedFields = [
         "pagingMode",
         "spreadMode",
-        "readingDirection",
+        ReaderReadingDirectionGroup.manga.storedField,
+        ReaderReadingDirectionGroup.other.storedField,
         "fitMode",
         "coverAsSinglePage",
         "pageSpacingEnabled"
@@ -27,27 +28,44 @@ final class ReaderLayoutPreferencesStore {
         migrateLegacyPreferencesIfNeeded()
     }
 
-    func loadLayout() -> ReaderDisplayLayout {
-        loadLayout(
+    func loadLayout(for group: ReaderReadingDirectionGroup = .other) -> ReaderDisplayLayout {
+        var layout = loadLayout(
             from: Self.sharedScope,
             defaultLayout: ReaderDisplayLayout(),
             logScope: Self.sharedScope
         )
+        layout.readingDirection = loadReadingDirection(for: group)
+        return layout
     }
 
-    func saveLayout(_ layout: ReaderDisplayLayout) {
+    func saveReadingDirection(
+        _ readingDirection: ReaderReadingDirection,
+        for group: ReaderReadingDirectionGroup
+    ) {
+        var layout = loadLayout(for: group)
+        layout.readingDirection = readingDirection
+        saveLayout(layout, for: group)
+    }
+
+    /// Saves the shared layout, and `layout.readingDirection` as the value of `group`.
+    func saveLayout(_ layout: ReaderDisplayLayout, for group: ReaderReadingDirectionGroup = .other) {
         var persistedLayout = layout
         persistedLayout.rotation = .degrees0
-        guard loadLayout() != persistedLayout else {
+        guard loadLayout(for: group) != persistedLayout else {
             return
         }
 
         persist(persistedLayout, to: Self.sharedScope)
+        userDefaults.set(
+            persistedLayout.readingDirection.rawValue,
+            forKey: key(for: Self.sharedScope, field: group.storedField)
+        )
         logger.info(
             """
             Reader layout preference saved scope=shared \
             pagingMode=\(persistedLayout.pagingMode.rawValue, privacy: .public) \
             spreadMode=\(persistedLayout.spreadMode.rawValue, privacy: .public) \
+            readingDirectionGroup=\(group.rawValue, privacy: .public) \
             readingDirection=\(persistedLayout.readingDirection.rawValue, privacy: .public) \
             fitMode=\(persistedLayout.fitMode.rawValue, privacy: .public) \
             coverAsSinglePage=\(persistedLayout.coverAsSinglePage, privacy: .public) \
@@ -87,14 +105,6 @@ final class ReaderLayoutPreferencesStore {
             }
         }
 
-        if let rawReadingDirection = userDefaults.string(forKey: key(for: scope, field: "readingDirection")) {
-            if let readingDirection = ReaderReadingDirection(rawValue: rawReadingDirection) {
-                layout.readingDirection = readingDirection
-            } else {
-                logIgnoredPreference(scope: logScope, field: "readingDirection", rawValue: rawReadingDirection)
-            }
-        }
-
         if let rawPagingMode = userDefaults.string(forKey: key(for: scope, field: "pagingMode")) {
             if let pagingMode = ReaderPagingMode(rawValue: rawPagingMode) {
                 layout.pagingMode = pagingMode
@@ -122,10 +132,23 @@ final class ReaderLayoutPreferencesStore {
         return layout
     }
 
+    /// Each group keeps its own direction; nothing else is stored per group.
+    func loadReadingDirection(for group: ReaderReadingDirectionGroup) -> ReaderReadingDirection {
+        guard let rawValue = userDefaults.string(
+            forKey: key(for: Self.sharedScope, field: group.storedField)
+        ) else {
+            return group.defaultDirection
+        }
+        guard let readingDirection = ReaderReadingDirection(rawValue: rawValue) else {
+            logIgnoredPreference(scope: Self.sharedScope, field: group.storedField, rawValue: rawValue)
+            return group.defaultDirection
+        }
+        return readingDirection
+    }
+
     private func persist(_ layout: ReaderDisplayLayout, to scope: String) {
         userDefaults.set(layout.pagingMode.rawValue, forKey: key(for: scope, field: "pagingMode"))
         userDefaults.set(layout.spreadMode.rawValue, forKey: key(for: scope, field: "spreadMode"))
-        userDefaults.set(layout.readingDirection.rawValue, forKey: key(for: scope, field: "readingDirection"))
         userDefaults.set(layout.fitMode.rawValue, forKey: key(for: scope, field: "fitMode"))
         userDefaults.set(layout.coverAsSinglePage, forKey: key(for: scope, field: "coverAsSinglePage"))
         userDefaults.set(layout.pageSpacingEnabled, forKey: key(for: scope, field: "pageSpacingEnabled"))
@@ -195,6 +218,17 @@ final class ReaderLayoutPreferencesStore {
         logger.notice(
             "Reader layout preference migrated source=\(legacyScope.rawValue, privacy: .public) destination=shared"
         )
+    }
+}
+
+private extension ReaderReadingDirectionGroup {
+    var storedField: String {
+        switch self {
+        case .manga:
+            return "mangaReadingDirection"
+        case .other:
+            return "otherReadingDirection"
+        }
     }
 }
 

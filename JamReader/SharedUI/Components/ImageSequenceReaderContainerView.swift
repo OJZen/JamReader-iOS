@@ -281,6 +281,17 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
+        // VoiceOver offers these on whatever page element has focus; they
+        // follow reading order, not the screen.
+        collectionView.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: pageTurnTitle(forStep: 1)) { [weak self] _ in
+                self?.navigateByReadingOrder(step: 1) ?? false
+            },
+            UIAccessibilityCustomAction(name: pageTurnTitle(forStep: -1)) { [weak self] _ in
+                self?.navigateByReadingOrder(step: -1) ?? false
+            }
+        ]
+
         observeMemoryWarningsIfNeeded()
         preparePageTurnFeedback()
         collectionView.reloadData()
@@ -353,6 +364,21 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         )
     }
 
+    /// Spreads count in reading order; right to left lays them out from the
+    /// right, so the next spread enters from the left. The mapping is its own
+    /// inverse and converts either way.
+    private func mirroredIndex(_ index: Int) -> Int {
+        ReaderPagingDirection.slot(
+            forIndex: index,
+            count: spreads.count,
+            direction: layout.readingDirection
+        )
+    }
+
+    private func pageTurnTitle(forStep step: Int) -> String {
+        step > 0 ? String(localized: "Next Page") : String(localized: "Previous Page")
+    }
+
     private func synchronizeCachedControllerViewports(to size: CGSize) {
         for controller in controllerCache.values {
             controller.requireViewportSize(size)
@@ -360,19 +386,24 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        let nextPageCommand = UIKeyCommand(
+        // Left and right arrows follow the screen; the other keys follow reading order.
+        let rightArrowCommand = UIKeyCommand(
             input: UIKeyCommand.inputRightArrow,
             modifierFlags: [],
-            action: #selector(handleAdvance)
+            action: #selector(handleRightArrow)
         )
-        nextPageCommand.discoverabilityTitle = String(localized: "Next Page")
+        rightArrowCommand.discoverabilityTitle = pageTurnTitle(
+            forStep: ReaderPagingDirection.step(forArrowPointingRight: true, direction: layout.readingDirection)
+        )
 
-        let previousPageCommand = UIKeyCommand(
+        let leftArrowCommand = UIKeyCommand(
             input: UIKeyCommand.inputLeftArrow,
             modifierFlags: [],
-            action: #selector(handleRetreat)
+            action: #selector(handleLeftArrow)
         )
-        previousPageCommand.discoverabilityTitle = String(localized: "Previous Page")
+        leftArrowCommand.discoverabilityTitle = pageTurnTitle(
+            forStep: ReaderPagingDirection.step(forArrowPointingRight: false, direction: layout.readingDirection)
+        )
 
         let nextPageDownCommand = UIKeyCommand(
             input: UIKeyCommand.inputDownArrow,
@@ -403,8 +434,8 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         previousPageShiftSpaceCommand.discoverabilityTitle = String(localized: "Previous Page")
 
         return [
-            nextPageCommand,
-            previousPageCommand,
+            rightArrowCommand,
+            leftArrowCommand,
             nextPageDownCommand,
             previousPageUpCommand,
             nextPageSpaceCommand,
@@ -473,7 +504,7 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
             return UICollectionViewCell()
         }
 
-        guard let controller = controller(forSpreadIndex: indexPath.item) else {
+        guard let controller = controller(forSpreadIndex: mirroredIndex(indexPath.item)) else {
             cell.clearHostedView()
             return cell
         }
@@ -484,15 +515,16 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        let spreadIndex = mirroredIndex(indexPath.item)
         guard let cell = cell as? ReaderPagedCollectionViewCell,
-              let controller = controller(forSpreadIndex: indexPath.item) else {
+              let controller = controller(forSpreadIndex: spreadIndex) else {
             return
         }
 
         cell.setHostedView(controller.view)
         cell.layoutHostedViewIfNeeded()
         switch ReaderSpreadWillDisplayAction.resolve(
-            displayedSpreadIndex: indexPath.item,
+            displayedSpreadIndex: spreadIndex,
             currentSpreadIndex: currentSpreadIndex,
             animatedTransitionTargetSpreadIndex: animatedTransitionTargetSpreadIndex
         ) {
@@ -501,7 +533,7 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         case .prepareForPresentation:
             controller.prepareForPresentation()
         case .prewarmAnimatedTarget:
-            ReaderPerformanceTrace.log("willDisplay spread=\(indexPath.item) using prewarm during animation")
+            ReaderPerformanceTrace.log("willDisplay spread=\(spreadIndex) using prewarm during animation")
             controller.prewarmForUpcomingPresentation()
         }
     }
@@ -577,8 +609,11 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
 
         pendingScrollSpreadIndex = nil
         let pageWidth = collectionView.bounds.width
-        let maxOffsetX = max(collectionView.contentSize.width - pageWidth, 0)
-        let targetOffsetX = min(max(CGFloat(spreadIndex) * pageWidth, 0), maxOffsetX)
+        // Right after a reload the content size can lag behind the spread
+        // count; right to left needs the far end for the first spread.
+        let contentWidth = max(collectionView.contentSize.width, CGFloat(spreads.count) * pageWidth)
+        let maxOffsetX = max(contentWidth - pageWidth, 0)
+        let targetOffsetX = min(max(CGFloat(mirroredIndex(spreadIndex)) * pageWidth, 0), maxOffsetX)
         let targetOffset = CGPoint(x: targetOffsetX, y: collectionView.contentOffset.y)
 
         if animated && !isViewportTransitionInFlight {
@@ -618,7 +653,7 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         }
 
         let rawIndex = Int(round(collectionView.contentOffset.x / collectionView.bounds.width))
-        let spreadIndex = min(max(rawIndex, 0), spreads.count - 1)
+        let spreadIndex = mirroredIndex(min(max(rawIndex, 0), spreads.count - 1))
         let spread = spreads[spreadIndex]
         let previousSpreadIndex = currentSpreadIndex
 
@@ -641,7 +676,7 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
             return
         }
 
-        let indexPath = IndexPath(item: spreadIndex, section: 0)
+        let indexPath = IndexPath(item: mirroredIndex(spreadIndex), section: 0)
         collectionView.layoutIfNeeded()
 
         guard let cell = collectionView.cellForItem(at: indexPath) as? ReaderPagedCollectionViewCell,
@@ -719,41 +754,30 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         ReaderPerformanceTrace.log(
             "tap region=\(tapRegion) spread=\(currentSpreadIndex) sinceTouch=\(ReaderPerformanceTrace.formatInterval(since: lastInteractionBeganUptimeNanoseconds))ms"
         )
-        switch tapRegion {
-        case .center:
+        guard let step = ReaderPagingDirection.step(
+            forTap: tapRegion,
+            direction: layout.readingDirection
+        ) else {
             onReaderTap(.center)
-        case .leading:
-            let previousSpreadIndex = currentSpreadIndex
-            let step = layout.readingDirection == .leftToRight ? -1 : 1
-            navigateByReadingOrder(step: step)
-            if currentSpreadIndex != previousSpreadIndex {
-                emitPageTurnFeedbackIfNeeded()
-            } else {
-                onReaderTap(.leading)
-            }
-        case .trailing:
-            let previousSpreadIndex = currentSpreadIndex
-            let step = layout.readingDirection == .leftToRight ? 1 : -1
-            navigateByReadingOrder(step: step)
-            if currentSpreadIndex != previousSpreadIndex {
-                emitPageTurnFeedbackIfNeeded()
-            } else {
-                onReaderTap(.trailing)
-            }
+            return
+        }
+
+        if navigateByReadingOrder(step: step) {
+            emitPageTurnFeedbackIfNeeded()
+        } else {
+            // Past the first or last page the edge keeps its reading-order
+            // meaning: the "next" edge opens the next comic on either side.
+            onReaderTap(ReaderPagingDirection.edgeRegion(forStep: step))
         }
     }
 
-    private func navigateByReadingOrder(step: Int) {
-        let adjustedStep: Int
-        switch layout.readingDirection {
-        case .leftToRight:
-            adjustedStep = step
-        case .rightToLeft:
-            adjustedStep = -step
-        }
-
+    /// Moves `step` spreads in reading order. Returns whether the spread changed.
+    @discardableResult
+    private func navigateByReadingOrder(step: Int) -> Bool {
+        let previousSpreadIndex = currentSpreadIndex
         staleRequestedPageIndexToIgnore = currentPageIndex
-        displaySpread(at: currentSpreadIndex + adjustedStep, animated: true)
+        displaySpread(at: currentSpreadIndex + step, animated: true)
+        return currentSpreadIndex != previousSpreadIndex
     }
 
     private func trimCache(around spreadIndex: Int) {
@@ -932,6 +956,20 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
     @objc
     private func handleAdvance() {
         navigateByReadingOrder(step: 1)
+    }
+
+    @objc
+    private func handleRightArrow() {
+        navigateByReadingOrder(
+            step: ReaderPagingDirection.step(forArrowPointingRight: true, direction: layout.readingDirection)
+        )
+    }
+
+    @objc
+    private func handleLeftArrow() {
+        navigateByReadingOrder(
+            step: ReaderPagingDirection.step(forArrowPointingRight: false, direction: layout.readingDirection)
+        )
     }
 
     @objc

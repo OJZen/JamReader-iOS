@@ -47,7 +47,13 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
     ) {
         self.request = request
         self.dependencies = dependencies
-        self.readerLayout = dependencies.readerLayoutPreferencesStore.loadLayout()
+        var requestedFileType: LibraryFileType?
+        if case .library(let libraryRequest) = request {
+            requestedFileType = libraryRequest.comic.type
+        }
+        self.readerLayout = dependencies.readerLayoutPreferencesStore.loadLayout(
+            for: ReaderReadingDirectionGroup(fileType: requestedFileType)
+        )
         self.currentPageIndex = request.fallbackPageIndex
     }
 
@@ -200,6 +206,27 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
 
     var effectiveReaderLayout: ReaderDisplayLayout {
         readerLayout.normalized(allowingDoublePageSpread: allowsDoublePageSpread)
+    }
+
+    /// The group whose reading direction this comic uses and edits.
+    var readingDirectionGroup: ReaderReadingDirectionGroup {
+        ReaderReadingDirectionGroup(fileType: libraryComic?.type)
+    }
+
+    /// Paged comics and rendered PDF pages follow the reading direction.
+    var supportsReadingDirection: Bool {
+        guard case .imageSequence(let imageSequence)? = document else {
+            return false
+        }
+        return imageSequence.usesComicImageLayout
+            ? effectiveReaderLayout.pagingMode == .paged
+            : imageSequence.followsReadingDirection
+    }
+
+    /// The direction pages advance in on screen; left to right wherever the
+    /// reading direction does not apply.
+    var pagingDirection: ReaderReadingDirection {
+        supportsReadingDirection ? readerLayout.readingDirection : .leftToRight
     }
 
     var currentPageIsBookmarked: Bool {
@@ -840,8 +867,8 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
         activeDocument = document
         currentPageIndex = session.initialPageIndex
         bookmarkPageIndices = session.bookmarkPageIndices
-        readerLayout = dependencies.readerLayoutPreferencesStore.loadLayout()
         libraryComic = session.libraryComic
+        readerLayout = dependencies.readerLayoutPreferencesStore.loadLayout(for: readingDirectionGroup)
         navigationContext = session.navigationContext
         isFavorite = session.libraryComic?.isFavorite ?? false
         rating = Self.normalizedRatingValue(from: session.libraryComic?.rating)
@@ -1065,7 +1092,7 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
             newComic.bookmarkPageIndices,
             maximumCount: 3
         )
-        readerLayout = dependencies.readerLayoutPreferencesStore.loadLayout()
+        readerLayout = dependencies.readerLayoutPreferencesStore.loadLayout(for: readingDirectionGroup)
         isFavorite = newComic.isFavorite
         rating = Self.normalizedRatingValue(from: newComic.rating)
         lastPersistedProgressSnapshot = nil
@@ -1118,7 +1145,7 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
     private func persistLayoutPreferences() {
         var persistedLayout = readerLayout
         persistedLayout.rotation = .degrees0
-        dependencies.readerLayoutPreferencesStore.saveLayout(persistedLayout)
+        dependencies.readerLayoutPreferencesStore.saveLayout(persistedLayout, for: readingDirectionGroup)
     }
 
     private func applyStateWriteResult(_ result: ComicReaderStateWriteResult) {
@@ -1130,7 +1157,13 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
 
     private func publishLibraryComicUpdate(_ updatedComic: LibraryComic) {
         let didChange = updatedComic != libraryComic
+        let previousGroup = readingDirectionGroup
         libraryComic = updatedComic
+        if readingDirectionGroup != previousGroup {
+            // Editing the type moves the comic to the other group's direction.
+            readerLayout.readingDirection = dependencies.readerLayoutPreferencesStore
+                .loadReadingDirection(for: readingDirectionGroup)
+        }
         isFavorite = updatedComic.isFavorite
         rating = Self.normalizedRatingValue(from: updatedComic.rating)
         updateNavigationContextComic(updatedComic)

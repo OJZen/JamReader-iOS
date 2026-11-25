@@ -4,7 +4,9 @@ struct ReaderDefaultsSettingsView: View {
     let preferencesStore: ReaderLayoutPreferencesStore
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// `readingDirection` holds the value for all other types.
     @State private var layout: ReaderDisplayLayout
+    @State private var mangaReadingDirection: ReaderReadingDirection
     @State private var suppressNextSave = false
 
     private var isVerticalContinuous: Bool {
@@ -15,6 +17,9 @@ struct ReaderDefaultsSettingsView: View {
         self.preferencesStore = preferencesStore
         _layout = State(
             initialValue: preferencesStore.loadLayout()
+        )
+        _mangaReadingDirection = State(
+            initialValue: preferencesStore.loadReadingDirection(for: .manga)
         )
     }
 
@@ -37,16 +42,6 @@ struct ReaderDefaultsSettingsView: View {
 
                     // Same names as the reader's display panel.
                     if layout.spreadMode == .doublePage {
-                        Picker(
-                            "Spread Order",
-                            selection: $layout.readingDirection
-                        ) {
-                            ForEach(ReaderReadingDirection.allCases, id: \.self) { direction in
-                                Text(direction.title).tag(direction)
-                            }
-                        }
-                        .settingsPickerStyle()
-
                         Toggle("Show First Page Alone", isOn: $layout.coverAsSinglePage)
                     }
                 }
@@ -60,6 +55,21 @@ struct ReaderDefaultsSettingsView: View {
                 if layout.spreadMode == .doublePage {
                     Text("If two-page artwork doesn’t line up, switch Show First Page Alone.")
                 }
+            }
+
+            Section {
+                readingDirectionPicker(
+                    ReaderReadingDirectionGroup.manga.title,
+                    selection: $mangaReadingDirection
+                )
+                readingDirectionPicker(
+                    ReaderReadingDirectionGroup.other.title,
+                    selection: $layout.readingDirection
+                )
+            } header: {
+                Text("Reading Direction")
+            } footer: {
+                Text("Applies to paged reading: the page-turn direction and the order of two-page spreads. Comics without a type use All Other Types.")
             }
 
             Section {
@@ -78,6 +88,21 @@ struct ReaderDefaultsSettingsView: View {
         .onChange(of: layout) { oldValue, newValue in
             persistLayout(oldValue: oldValue, newValue: newValue)
         }
+        .onChange(of: mangaReadingDirection) { _, newValue in
+            preferencesStore.saveReadingDirection(newValue, for: .manga)
+        }
+    }
+
+    private func readingDirectionPicker(
+        _ title: String,
+        selection: Binding<ReaderReadingDirection>
+    ) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(ReaderReadingDirection.allCases, id: \.self) { direction in
+                Text(direction.title).tag(direction)
+            }
+        }
+        .settingsPickerStyle()
     }
 
     @ViewBuilder
@@ -141,6 +166,8 @@ struct ReaderDefaultsSettingsView: View {
     private func resetToRecommendedDefaults() {
         let defaultLayout = ReaderDisplayLayout()
         preferencesStore.resetLayout()
+        // The store already holds the default, so the save this triggers is a no-op.
+        mangaReadingDirection = ReaderReadingDirectionGroup.manga.defaultDirection
         guard layout != defaultLayout else {
             return
         }

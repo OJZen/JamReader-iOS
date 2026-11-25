@@ -58,7 +58,7 @@ struct ComicReaderView: View {
         _keepsScreenAwake = State(
             initialValue: dependencies.readerBehaviorPreferencesStore.loadKeepsScreenAwake()
         )
-        let initialLayout = dependencies.readerLayoutPreferencesStore.loadLayout()
+        let initialLayout = viewModel.readerLayout
         let initialDescriptor = ReaderContentDescriptor.placeholder(
             documentURL: request.fallbackDocumentURL,
             pageCount: request.fallbackPageCount,
@@ -128,6 +128,8 @@ struct ComicReaderView: View {
                     pageNumberText: pageJumpTextBinding,
                     currentPageNumber: viewModel.currentPageNumber ?? 1,
                     pageCount: viewModel.pageCount ?? 1,
+                    document: viewModel.document,
+                    readingDirection: viewModel.pagingDirection,
                     onCancel: { readerSession.apply(.dismissPageJump) },
                     onJump: submitPageJump
                 )
@@ -354,6 +356,7 @@ struct ComicReaderView: View {
             layout: viewModel.effectiveReaderLayout,
             supportsImageLayoutControls: viewModel.supportsImageLayoutControls,
             supportsDoublePageSpread: viewModel.allowsDoublePageSpread,
+            supportsReadingDirection: viewModel.supportsReadingDirection,
             supportsRotation: viewModel.supportsRotationControls
         )
     }
@@ -390,6 +393,7 @@ struct ComicReaderView: View {
         ReaderDisplayPanel(
             layout: viewModel.effectiveReaderLayout,
             controls: displayPanelControls,
+            readingDirectionGroup: viewModel.readingDirectionGroup,
             presentsAsPopover: horizontalSizeClass == .regular,
             actions: ReaderDisplayPanelActions(
                 setPagingMode: { pagingMode in
@@ -535,6 +539,7 @@ struct ComicReaderView: View {
                 pageCount: pageCount,
                 viewportHeight: viewportHeight,
                 showsThumbnailScrubber: !usesVerticalContinuousComicLayout,
+                readingDirection: viewModel.pagingDirection,
                 onPageSelected: { pageNumber in
                     viewModel.goToPage(number: pageNumber)
                     readerSession.apply(.goToPage(pageNumber - 1))

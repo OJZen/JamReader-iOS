@@ -29,6 +29,35 @@ enum ReaderReadingDirection: String, CaseIterable, Hashable {
     }
 }
 
+/// Reading direction is remembered per group of library types, not per comic.
+enum ReaderReadingDirectionGroup: String, CaseIterable, Hashable {
+    case manga
+    case other
+
+    /// Comics without a type, such as remote comics, use `other`.
+    init(fileType: LibraryFileType?) {
+        self = fileType == .manga ? .manga : .other
+    }
+
+    var defaultDirection: ReaderReadingDirection {
+        switch self {
+        case .manga:
+            return .rightToLeft
+        case .other:
+            return .leftToRight
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .manga:
+            return String(localized: "Manga")
+        case .other:
+            return String(localized: "All Other Types")
+        }
+    }
+}
+
 enum ReaderPagingMode: String, CaseIterable, Hashable {
     case paged
     case verticalContinuous
@@ -128,7 +157,7 @@ struct ReaderDisplayLayout: Equatable {
     init(
         pagingMode: ReaderPagingMode = .paged,
         spreadMode: ReaderSpreadMode = .singlePage,
-        readingDirection: ReaderReadingDirection = .rightToLeft,
+        readingDirection: ReaderReadingDirection = .leftToRight,
         coverAsSinglePage: Bool = true,
         pageSpacingEnabled: Bool = true,
         fitMode: ReaderFitMode = .page,

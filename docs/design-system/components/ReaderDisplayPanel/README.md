@@ -8,6 +8,7 @@ Display settings panel (`Aa`): adjust the current view with immediate visual fee
 - Both use solid `surface` backgrounds so comics do not show through and impair control readability.
 - Reading Mode uses illustrated cards; other settings use segmented controls and switches. At accessibility text sizes, cards stack vertically and segments become menus.
 - The [reader control table](../../03-reader.md#display-panel-control-visibility) owns visibility. Show First Page Alone is a switch for page-pairing preference; Fit Mode keeps Original, with Reset Rotation after rotating.
+- Paged mode adds a Reading Direction segmented control after Fit Mode at every width (replacing the double-page-only Spread Order). Its title names the type group it edits (“阅读方向 · 日漫” or “阅读方向”); see [Right-to-Left Reading](../../../design-requirements.md#right-to-left-reading).
 - Footnotes explain the scope of shared defaults and current-session rotation; see [reader requirements](../../../design-requirements.md#5-comic-reader-protected-and-editable-areas).
 - Close the bottom panel with ×, swipe down, or another tap on `Aa`. Content behind it remains interactive; tapping outside does not close it. Close the popover by tapping outside or `Aa` again. Both support the VoiceOver escape gesture (`accessibilityPerformEscape`).
 

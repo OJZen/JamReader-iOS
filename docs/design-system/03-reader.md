@@ -5,7 +5,7 @@
 - **Bottom thumbnail navigation list in paged reading**: `ReaderBottomBar` (`ReaderThumbnailScrubber`, item enlargement and lift, floating page preview, page-number capsule below).
 - **Right-side thumbnail navigation list in vertical continuous reading**: `ReaderVerticalThumbnailRail` (track, drag preview, page jump on release, compact page-number entry).
 
-Preserve all positions, dimensions, spacing, thumbnail styles, animation, visibility, touch handling, and page-jump behavior. They still reference some `Spacing` and `AppFont` values; keep shared values unchanged, or isolate them as private component constants before changing shared tokens. Nearby tools and their animations must not move or squeeze them. See [ProtectedNavigation](components/ProtectedNavigation/README.md) for static illustration values.
+Preserve all positions, dimensions, spacing, thumbnail styles, animation, visibility, touch handling, and page-jump behavior. One confirmed exception: in Right to Left reading the bottom list mirrors its page order only (see [Right-to-Left Reading](../design-requirements.md#right-to-left-reading)). They still reference some `Spacing` and `AppFont` values; keep shared values unchanged, or isolate them as private component constants before changing shared tokens. Nearby tools and their animations must not move or squeeze them. See [ProtectedNavigation](components/ProtectedNavigation/README.md) for static illustration values.
 
 ## Tool Layout
 
@@ -14,7 +14,7 @@ Preserve all positions, dimensions, spacing, thumbnail styles, animation, visibi
 | Top bar | Back · title · [Bookmarks · Aa · ⋯]; no page number | [ReaderTopBar](components/ReaderTopBar/README.md) |
 | Display settings | Bottom system sheet at compact width, popover at regular width; only effective controls appear | [ReaderDisplayPanel](components/ReaderDisplayPanel/README.md) |
 | More | Page actions and management for This Comic; local excludes deletion, remote has only Info | [ReaderMoreMenu](components/ReaderMoreMenu/README.md) |
-| Page number and jumping | Paged bottom page-number capsule and vertical compact page-number entry open `ReaderPageJumpOverlay` | Protected components |
+| Page number and jumping | Paged bottom page-number capsule and vertical compact page-number entry open `ReaderPageJumpOverlay`; dragging its slider shows a floating preview of the target page | Protected entry components; overlay rules in [Page-Jump Preview](../design-requirements.md#page-jump-preview) |
 | Preparing to read / cannot open | Shares the cover destination with transitions; loading feedback and recovery actions depend on state | [ScreenRemoteActions](components/ScreenRemoteActions/README.md) |
 
 No page uses the cross-comic navigation capsule. See [implementation decisions](05-batches.md#reader) for why.
@@ -29,7 +29,7 @@ No page uses the cross-comic navigation capsule. See [implementation decisions](
 | --- | --- | --- | --- | --- |
 | Reading Mode | ● | ● | ● | — |
 | Single Page / Double Page | — | ● | — | — |
-| Spread Order | — | ● with double pages | — | — |
+| Reading Direction | ● | ● | — | ● PDF (— EPUB) |
 | Show First Page Alone | — | ● with double pages | — | — |
 | Fit Mode | ● | ● | — | — |
 | Page Spacing | — | ● with double pages | ● | — |

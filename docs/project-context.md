@@ -71,7 +71,7 @@ Remote cover work uses the thumbnail pipeline and supported random/range readers
 - `ZoomableImagePageView` owns zoom/pan coordination for paged image readers.
 - `ReaderGestureCoordinator` and UIKit recognizers own reader gestures.
 - `ReaderChromeOverlay` and related controls are presentation layers; they must not change reader viewport geometry.
-- `ReaderLayoutPreferencesStore` owns one shared layout default for image comics; library file types do not create separate reader profiles. Rendered PDF/EPUB pages use `normalizedForRenderedDocument` (paged, single page, left-to-right, fit page, with current rotation); the EPUB web fallback has separate page interactions and location storage.
+- `ReaderLayoutPreferencesStore` owns one shared layout default for image comics; library file types do not create separate reader profiles, except that the paged reading direction is stored once for Manga and once for all other types (`ReaderReadingDirectionGroup`; a comic without a type uses the other-types value). Rendered PDF/EPUB pages use `normalizedForRenderedDocument` (paged, single page, fit page, with current rotation); rendered PDF pages keep the group's reading direction and rendered EPUB pages stay left-to-right; the EPUB web fallback has separate page interactions and location storage.
 
 Reader lifecycle, viewport synchronization, zoom preservation, gestures, transitions, and background restoration are high-risk. Read the reader sections of [`maintenance-pitfalls.md`](maintenance-pitfalls.md) and run focused tests before changing them.
 

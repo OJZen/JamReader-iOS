@@ -152,7 +152,7 @@ Other reader UI may change toolbar appearance, icons, fonts, colors, panel hiera
 
 | Behavior to preserve | Design constraint |
 | --- | --- |
-| Paged reading | Keep horizontal swipes, edge taps to turn pages, and center taps to toggle tools; do not redefine touch regions or change gesture-response timing |
+| Paged reading | Keep horizontal swipes, edge taps to turn pages, and center taps to toggle tools; do not redefine touch regions or change gesture-response timing. Which edge and which swipe direction mean "next" follow [Reading Direction](#right-to-left-reading) |
 | Vertical continuous reading | Keep continuous vertical scrolling, full-page width, and existing zoom/pan; do not apply paged-mode tap rules |
 | Exit reading | Swipe down in paged mode and right in vertical continuous mode; the explicit back button remains available. Zoom and content panning take priority to prevent accidental exits |
 | Zoom | Preserve paged double-tap/pinch and vertical canvas pinch/pan as implemented; cancelling a page turn must not lose current zoom |
@@ -161,20 +161,47 @@ Other reader UI may change toolbar appearance, icons, fonts, colors, panel hiera
 | Vertical track | Preview during dragging and commit one page jump only on release; cancellation keeps the original page. Track interaction must not trigger exit, and hidden tools must not leave invisible touch regions |
 | Find an exact page | Keep page-number input, thumbnail overview, current-page location, page bookmarks, and jumping; clearly explain invalid page numbers |
 | Cross-comic reading | Keep previous/next logic and edge behavior for the local opening sequence; do not silently change it to automatic next-comic navigation or extend it to remote continuous reading |
-| Layout settings | Keep paged/vertical mode, single/double page where supported, left/right spread order, first page alone/paired, fit mode, and page spacing; show controls according to capability |
-| Setting scope | Layout options persist as shared defaults for later comics; rotation is an action in the current reading session. Do not design per-comic memory |
+| Layout settings | Keep paged/vertical mode, single/double page where supported, reading direction (paged; also orders the two pages of a spread), first page alone/paired, fit mode, and page spacing; show controls according to capability |
+| Setting scope | Layout options persist as shared defaults for later comics; rotation is an action in the current reading session. Reading direction is the one exception to a single shared value: it is stored per type group (Manga / all other types), still not per comic. Do not design per-comic memory |
 | Progress and additional actions | Preserve progress on return/background restoration; keep local favorites, read status, ratings, and metadata editing; supported pages can save to Photos with authorization and failure handling |
 
 Current behavior designers need to know:
 
 - In vertical mode, when tools are hidden and a local multi-comic sequence exists, edge taps attempt to open the previous/next comic. When tools are visible, edge taps hide them. Do not redraw the interaction on the assumption that both side edges should turn one page. Review the interaction feel against the current version.
-- Double Page is available only in supported wider layouts; Spread Order controls only the left/right order of the two pages. Vertical mode hides Double Page, Fit Mode, and Rotation entries; Page Spacing remains available.
+- Double Page is available only in supported wider layouts. Reading Direction (formerly Spread Order, which only ordered the two pages of a spread) now also sets the paging direction; see [Right-to-Left Reading](#right-to-left-reading). Vertical mode hides Double Page, Fit Mode, and Rotation entries; Page Spacing remains available.
 - Reaching the last page produces read progress. Manual Mark as Unread/Mark as Read also adjusts reading position; it is not just a badge change.
 - Local comics support up to 3 page bookmarks each; remote comics do not have the same count limit. At the local limit, tapping the bookmark shows a system Alert to replace an existing bookmark with the current page in one write, not delete then add. Changing the limit is a separate feature change requiring confirmation.
 - See [reader tool layout](design-system/03-reader.md#tool-layout) for the top bar, display panel, and More menu. The old full-screen control panel has been removed; layout changes affect the view immediately.
 - The reader enables double pages by window width; temporary single-page mode in a narrow window does not overwrite the saved preference. See [iPhone Duo](design-system/06-iphone-duo.md) for navigation tiers and crease adaptation that is not yet connected.
 - Local metadata editing, favorites, ratings, and similar actions are not fully available for remote comics. Do not give remote entries the same management panel when its actions cannot complete.
 - PDF reading depends on a PDF engine being included in the build. PDF/EPUB rendered as pages uses a fixed single-page layout; EPUB may also use a separate web reader. Do not assume every format has comic layout, page-number, or bookmark controls. See the [product overview](../README.md#highlights) for the full format list.
+
+### Right-to-Left Reading
+
+Confirmed by the product owner on 2026-11-16. Prototype: JamReader prototype canvas (claude.ai design artifact `be80fd8e-9888-4c15-a1f0-d39c78237e6c`): `ReaderPagedRTL`, `ReaderDisplayRTL`, `RtlRules`, `SettingsReading`, `ReaderPageJump`, `ReaderPageJumpDrag`.
+
+- **Setting.** `ReaderReadingDirection` (`leftToRight` / `rightToLeft`, UI “从左到右 / 从右到左”) applies to **paged** image-sequence reading (and PDF rendered pages). Vertical continuous reading and EPUB web mode ignore it.
+- **Default by type, not per comic.** Settings → Reading Defaults has a Reading Direction section with two values: **Manga** (`LibraryFileType.manga`, default Right to Left) and **All other types** (Comic, Western Manga, Webcomic, 4-Koma; default Left to Right). ComicInfo `Manga=Yes` / `YesAndRightToLeft` already maps to `.manga`. Comics without a type (e.g. remote comics without metadata) use the “All other types” value.
+- **Display panel.** Paged mode shows a Reading Direction segmented control at every width (it replaces the double-page-only Spread Order picker). Its section title names the group being edited (“阅读方向 · 日漫”); changing it writes that group's default, like other panel settings. Footnote: “除旋转外，都会作为之后打开的漫画的默认值。阅读方向按“日漫”和其他类型分别记住。”
+- **No migration.** The app has not shipped, so the earlier `readingDirection` preference is not carried over: Manga starts at Right to Left and “All other types” at Left to Right.
+- **Right to Left behavior.**
+  - Swiping right (finger moves left → right) goes to the next page; new pages enter from the left.
+  - The left edge tap region means next, the right edge means previous. Region sizes, the center tap, timing and haptics stay unchanged. (Today `handleTapRegion` + `navigateByReadingOrder` cancel each other out, so edge taps ignore the direction; fix that rather than adding a second mapping.)
+  - Double page: the earlier page is on the right (existing spread ordering).
+  - At the last page, continuing in the “next” direction keeps the existing cross-comic rule (open the next comic of the local sequence); only the physical edge follows the direction.
+  - Hardware keyboard ← / → follow the screen (← shows the page to the left, i.e. next in RTL). VoiceOver “next / previous page” actions follow reading order, not the screen.
+- **Protected bottom navigation list: mirror the order only.** In Right to Left, `ReaderThumbnailScrubber` lays pages out mirrored (page 1 at the right end, later pages to the left), so dragging toward the left moves forward, matching paging. Everything else stays exactly as it is: item size, spacing, focus scale and lift, neighbour spread, edge fade mask, floating preview, page chip text (`78 / 186 · 42%`), touch handling and commit-on-release. Mirroring must not change any metric; verify with the `.acceptance` pixel diff on a mirrored capture.
+- **Page-jump slider** mirrors with the direction (page 1 on the right in Right to Left).
+- **Unchanged:** the vertical right-side rail, swipe-down to exit, zoom, rotation, progress, bookmarks.
+
+### Page-Jump Preview
+
+Confirmed by the product owner on 2026-11-16. Prototype: `ReaderPageJump`, `ReaderPageJumpDrag`.
+
+- While the user drags the slider in `ReaderPageJumpOverlay`, a floating preview of the selected page appears above the card and disappears on release. It uses the same visual as the bottom bar's floating preview (`ReaderFloatingPagePreview`): width `min(max(viewport × 0.6, 220), 420)`, image height × 1.42, 18 pt image corners, 12 pt padding, 24 pt card corners, black 34 % background with a 12 % white stroke, “第 N 页” caption. Reuse that component (or extract a shared one) instead of drawing a new one; the protected bottom bar's own preview must not change.
+- Typing a number does not show the preview (the keyboard is up); the slider and the field stay in sync as today.
+- To leave room for the preview, the card is anchored to the bottom of the safe area (keyboard up: lifted above the keyboard as today) instead of being centered, so it moves little when the keyboard hides at the start of a drag. Width (≤ 320), content and buttons are unchanged.
+- The preview loads through the existing reader page/thumbnail cache, never blocks the slider, and shows the page number alone while the image is loading.
 
 ## 6. Interface Organization and Maintenance
 

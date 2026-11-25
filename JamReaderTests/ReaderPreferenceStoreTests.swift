@@ -43,7 +43,7 @@ final class ReaderPreferenceStoreTests: XCTestCase {
         let legacyLayout = ReaderDisplayLayout(
             pagingMode: .verticalContinuous,
             spreadMode: .singlePage,
-            readingDirection: .rightToLeft,
+            readingDirection: .leftToRight,
             coverAsSinglePage: false,
             fitMode: .width
         )
@@ -73,7 +73,7 @@ final class ReaderPreferenceStoreTests: XCTestCase {
         let comicLayout = ReaderDisplayLayout(
             pagingMode: .paged,
             spreadMode: .doublePage,
-            readingDirection: .rightToLeft,
+            readingDirection: .leftToRight,
             coverAsSinglePage: false,
             fitMode: .height
         )
@@ -97,7 +97,7 @@ final class ReaderPreferenceStoreTests: XCTestCase {
         let mangaLayout = ReaderDisplayLayout(
             pagingMode: .verticalContinuous,
             spreadMode: .singlePage,
-            readingDirection: .rightToLeft,
+            readingDirection: .leftToRight,
             coverAsSinglePage: false,
             fitMode: .width
         )
@@ -156,6 +156,75 @@ final class ReaderPreferenceStoreTests: XCTestCase {
         XCTAssertEqual(store.loadLayout(), ReaderDisplayLayout())
         XCTAssertNil(userDefaults.object(forKey: "reader.layout.shared.pagingMode"))
         XCTAssertNil(userDefaults.object(forKey: "reader.layout.shared.pageSpacingEnabled"))
+    }
+
+    func testReadingDirectionDefaultsByTypeGroup() {
+        let store = ReaderLayoutPreferencesStore(userDefaults: makeUserDefaults())
+
+        XCTAssertEqual(store.loadReadingDirection(for: .manga), .rightToLeft)
+        XCTAssertEqual(store.loadReadingDirection(for: .other), .leftToRight)
+        XCTAssertEqual(store.loadLayout(for: .manga).readingDirection, .rightToLeft)
+        XCTAssertEqual(store.loadLayout(for: .other), store.loadLayout())
+    }
+
+    /// Directions saved before the groups existed are not carried over.
+    func testReadingDirectionSavedBeforeGroupsIsIgnored() {
+        let userDefaults = makeUserDefaults()
+        userDefaults.set(
+            ReaderReadingDirection.rightToLeft.rawValue,
+            forKey: "reader.layout.shared.readingDirection"
+        )
+        setStoredLayout(
+            ReaderDisplayLayout(spreadMode: .doublePage, readingDirection: .rightToLeft),
+            scope: "comic",
+            userDefaults: userDefaults
+        )
+
+        let store = ReaderLayoutPreferencesStore(userDefaults: userDefaults)
+
+        XCTAssertEqual(store.loadReadingDirection(for: .other), .leftToRight)
+        XCTAssertEqual(store.loadReadingDirection(for: .manga), .rightToLeft)
+    }
+
+    func testReadingDirectionIsSavedPerTypeGroup() {
+        let userDefaults = makeUserDefaults()
+        let store = ReaderLayoutPreferencesStore(userDefaults: userDefaults)
+
+        var mangaLayout = store.loadLayout(for: .manga)
+        mangaLayout.readingDirection = .leftToRight
+        mangaLayout.fitMode = .width
+        store.saveLayout(mangaLayout, for: .manga)
+
+        let reloadedStore = ReaderLayoutPreferencesStore(userDefaults: userDefaults)
+        XCTAssertEqual(reloadedStore.loadLayout(for: .manga), mangaLayout)
+        // The rest of the layout is shared; the other group's direction is untouched.
+        XCTAssertEqual(reloadedStore.loadLayout(for: .other).fitMode, .width)
+        XCTAssertEqual(reloadedStore.loadReadingDirection(for: .other), .leftToRight)
+
+        reloadedStore.saveReadingDirection(.rightToLeft, for: .other)
+        XCTAssertEqual(reloadedStore.loadReadingDirection(for: .other), .rightToLeft)
+        XCTAssertEqual(reloadedStore.loadReadingDirection(for: .manga), .leftToRight)
+    }
+
+    func testResetRestoresBothReadingDirections() {
+        let store = ReaderLayoutPreferencesStore(userDefaults: makeUserDefaults())
+        store.saveReadingDirection(.leftToRight, for: .manga)
+        store.saveReadingDirection(.rightToLeft, for: .other)
+
+        store.resetLayout()
+
+        XCTAssertEqual(store.loadReadingDirection(for: .manga), .rightToLeft)
+        XCTAssertEqual(store.loadReadingDirection(for: .other), .leftToRight)
+    }
+
+    func testInvalidReadingDirectionFallsBackToGroupDefault() {
+        let userDefaults = makeUserDefaults()
+        userDefaults.set("invalid", forKey: "reader.layout.shared.mangaReadingDirection")
+        userDefaults.set("invalid", forKey: "reader.layout.shared.otherReadingDirection")
+        let store = ReaderLayoutPreferencesStore(userDefaults: userDefaults)
+
+        XCTAssertEqual(store.loadReadingDirection(for: .manga), .rightToLeft)
+        XCTAssertEqual(store.loadReadingDirection(for: .other), .leftToRight)
     }
 
     func testInvalidReaderLayoutFieldFallsBackWithoutDiscardingValidFields() {

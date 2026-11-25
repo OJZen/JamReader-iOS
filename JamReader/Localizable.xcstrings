@@ -2658,6 +2658,28 @@
         }
       }
     },
+    "All Other Types" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他の種類"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他类型"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他類型"
+          }
+        }
+      }
+    },
     "All Pages" : {
       "localizations" : {
         "ja" : {
@@ -2764,6 +2786,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 App 管理的書庫檔案將從此裝置刪除。連結資料夾中的檔案會保留在原處。"
+          }
+        }
+      }
+    },
+    "Applies to paged reading: the page-turn direction and the order of two-page spreads. Comics without a type use All Other Types." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ページ送りでの読書に適用され、ページをめくる方向と見開きの左右の順序を決めます。種類のないマンガには「その他の種類」が使われます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于分页阅读：决定翻页方向和双页的左右顺序。没有类型的漫画使用“其他类型”。"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用於分頁閱讀：決定翻頁方向和雙頁的左右順序。沒有類型的漫畫使用「其他類型」。"
           }
         }
       }
@@ -7091,6 +7135,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "除旋轉外，都會作為之後打開的漫畫的預設值。"
+          }
+        }
+      }
+    },
+    "Everything except rotation becomes the default for comics you open later. Reading direction is remembered separately for Manga and for other types." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回転以外は、今後開くマンガのデフォルトになります。読む方向は「マンガ」とその他の種類で別々に記憶されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除旋转外，都会作为之后打开的漫画的默认值。阅读方向按“日漫”和其他类型分别记住。"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "除旋轉外，都會作為之後打開的漫畫的預設值。閱讀方向會依「日式漫畫」和其他類型分別記住。"
           }
         }
       }
@@ -16760,6 +16826,72 @@
         }
       }
     },
+    "Reading Direction" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読む方向"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阅读方向"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閱讀方向"
+          }
+        }
+      }
+    },
+    "Reading direction is remembered separately for Manga and for other types." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読む方向は「マンガ」とその他の種類で別々に記憶されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阅读方向按“日漫”和其他类型分别记住。"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閱讀方向會依「日式漫畫」和其他類型分別記住。"
+          }
+        }
+      }
+    },
+    "Reading Direction · %@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読む方向 · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阅读方向 · %@"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閱讀方向 · %@"
+          }
+        }
+      }
+    },
     "reading list" : {
       "localizations" : {
         "ja" : {
@@ -19980,28 +20112,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚不支援分割 ZIP 封存檔。"
-          }
-        }
-      }
-    },
-    "Spread Order" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "見開きの並び"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "双页排列"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "雙頁排列"
           }
         }
       }

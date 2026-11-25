@@ -64,7 +64,9 @@ struct ReaderDocumentContentView<UnsupportedContent: View>: View {
     private func readerImageSequenceContent(for document: ImageSequenceComicDocument) -> some View {
         let resolvedLayout = document.usesComicImageLayout
             ? layout
-            : layout.normalizedForRenderedDocument
+            : layout.normalizedForRenderedDocument(
+                followsReadingDirection: document.followsReadingDirection
+            )
 
         if resolvedLayout.pagingMode == .verticalContinuous {
             VerticalImageSequenceReaderContainerView(
@@ -116,11 +118,12 @@ struct ReaderDocumentContentView<UnsupportedContent: View>: View {
 }
 
 private extension ReaderDisplayLayout {
-    var normalizedForRenderedDocument: ReaderDisplayLayout {
+    /// Rendered PDF pages keep the reading direction; rendered EPUB pages do not.
+    func normalizedForRenderedDocument(followsReadingDirection: Bool) -> ReaderDisplayLayout {
         ReaderDisplayLayout(
             pagingMode: .paged,
             spreadMode: .singlePage,
-            readingDirection: .leftToRight,
+            readingDirection: followsReadingDirection ? readingDirection : .leftToRight,
             coverAsSinglePage: true,
             fitMode: .page,
             rotation: rotation

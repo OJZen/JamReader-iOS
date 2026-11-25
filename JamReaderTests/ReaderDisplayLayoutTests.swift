@@ -2,8 +2,22 @@ import XCTest
 @testable import JamReader
 
 final class ReaderDisplayLayoutTests: XCTestCase {
-    func testSharedDefaultsUseRightToLeftReadingDirection() {
-        XCTAssertEqual(ReaderDisplayLayout().readingDirection, .rightToLeft)
+    func testSharedDefaultsUseLeftToRightReadingDirection() {
+        XCTAssertEqual(ReaderDisplayLayout().readingDirection, .leftToRight)
+    }
+
+    func testOnlyMangaUsesTheMangaReadingDirectionGroup() {
+        XCTAssertEqual(ReaderReadingDirectionGroup(fileType: .manga), .manga)
+        for fileType in LibraryFileType.allCases where fileType != .manga {
+            XCTAssertEqual(ReaderReadingDirectionGroup(fileType: fileType), .other)
+        }
+        // Remote comics and files opened without metadata have no type.
+        XCTAssertEqual(ReaderReadingDirectionGroup(fileType: nil), .other)
+    }
+
+    func testReadingDirectionGroupDefaults() {
+        XCTAssertEqual(ReaderReadingDirectionGroup.manga.defaultDirection, .rightToLeft)
+        XCTAssertEqual(ReaderReadingDirectionGroup.other.defaultDirection, .leftToRight)
     }
 
     func testSharedDefaultsEnablePageSpacing() {
@@ -20,13 +34,17 @@ final class ReaderDisplayLayoutTests: XCTestCase {
         )
     }
 
-    func testSinglePageSettingsSummaryOmitsReadingDirection() {
-        let summary = ReaderDisplayLayout(
-            spreadMode: .singlePage,
-            readingDirection: .rightToLeft
-        ).settingsSummary
+    /// The direction has one value per type group, so the summary of the
+    /// shared layout leaves it out.
+    func testSettingsSummaryOmitsReadingDirection() {
+        for spreadMode in ReaderSpreadMode.allCases {
+            let summary = ReaderDisplayLayout(
+                spreadMode: spreadMode,
+                readingDirection: .rightToLeft
+            ).settingsSummary
 
-        XCTAssertFalse(summary.contains(String(localized: "Right to Left")))
+            XCTAssertFalse(summary.contains(String(localized: "Right to Left")))
+        }
     }
 
     func testMangaDefaultsUseRightToLeftPagedSinglePageLayout() {

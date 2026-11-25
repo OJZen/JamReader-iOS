@@ -5,9 +5,11 @@ import SwiftUI
 struct ReaderDisplayPanelControls: Equatable {
     var showsReadingMode = false
     var showsSpreadMode = false
-    /// Spread order and "show first page alone", only for double pages.
+    /// "Show first page alone", only for double pages.
     var showsSpreadOptions = false
     var showsFitMode = false
+    /// Paged comics at every width, and rendered PDF pages.
+    var showsReadingDirection = false
     var showsPageSpacing = false
     var showsRotation = false
 
@@ -17,6 +19,7 @@ struct ReaderDisplayPanelControls: Equatable {
         layout: ReaderDisplayLayout,
         supportsImageLayoutControls: Bool,
         supportsDoublePageSpread: Bool,
+        supportsReadingDirection: Bool,
         supportsRotation: Bool
     ) {
         let isPaged = layout.pagingMode == .paged
@@ -24,23 +27,31 @@ struct ReaderDisplayPanelControls: Equatable {
         showsSpreadMode = supportsImageLayoutControls && isPaged && supportsDoublePageSpread
         showsSpreadOptions = showsSpreadMode && layout.spreadMode == .doublePage
         showsFitMode = supportsImageLayoutControls && isPaged
+        showsReadingDirection = supportsReadingDirection
         // Spacing only separates pages shown together.
         showsPageSpacing = supportsImageLayoutControls && layout.canConfigurePageSpacing
         showsRotation = supportsRotation
     }
 
     var isEmpty: Bool {
-        !showsReadingMode && !showsRotation
+        !showsReadingMode && !showsReadingDirection && !showsRotation
     }
 
-    /// Everything but rotation is saved as the default for later comics.
+    /// Everything but rotation is saved as the default for later comics;
+    /// reading direction is saved per type group.
     var footnote: String? {
-        guard showsReadingMode else {
+        switch (showsReadingMode, showsReadingDirection) {
+        case (true, true):
+            return String(localized: "Everything except rotation becomes the default for comics you open later. Reading direction is remembered separately for Manga and for other types.")
+        case (true, false):
+            return showsRotation
+                ? String(localized: "Everything except rotation becomes the default for comics you open later.")
+                : String(localized: "These settings become the default for comics you open later.")
+        case (false, true):
+            return String(localized: "Reading direction is remembered separately for Manga and for other types.")
+        case (false, false):
             return nil
         }
-        return showsRotation
-            ? String(localized: "Everything except rotation becomes the default for comics you open later.")
-            : String(localized: "These settings become the default for comics you open later.")
     }
 }
 
@@ -61,6 +72,8 @@ struct ReaderDisplayPanelActions {
 struct ReaderDisplayPanel: View {
     let layout: ReaderDisplayLayout
     let controls: ReaderDisplayPanelControls
+    /// The type group whose reading direction the panel edits.
+    let readingDirectionGroup: ReaderReadingDirectionGroup
     let presentsAsPopover: Bool
     let actions: ReaderDisplayPanelActions
     let onClose: () -> Void
@@ -90,15 +103,6 @@ struct ReaderDisplayPanel: View {
                 }
 
                 if controls.showsSpreadOptions {
-                    // Only orders the two pages of a spread; paging is unchanged.
-                    section("Spread Order") {
-                        choicePicker("Spread Order", selection: readingDirectionBinding) {
-                            ForEach(ReaderReadingDirection.allCases, id: \.self) { direction in
-                                Text(direction.title).tag(direction)
-                            }
-                        }
-                    }
-
                     Toggle("Show First Page Alone", isOn: coverAsSinglePageBinding)
                 }
 
@@ -107,6 +111,17 @@ struct ReaderDisplayPanel: View {
                         choicePicker("Fit Mode", selection: fitModeBinding) {
                             ForEach(ReaderFitMode.allCases, id: \.self) { fitMode in
                                 Text(usesMenuPickers ? fitMode.title : fitMode.shortTitle).tag(fitMode)
+                            }
+                        }
+                    }
+                }
+
+                if controls.showsReadingDirection {
+                    // Sets the paging direction and the order of a spread's two pages.
+                    section(readingDirectionTitle) {
+                        choicePicker("Reading Direction", selection: readingDirectionBinding) {
+                            ForEach(ReaderReadingDirection.allCases, id: \.self) { direction in
+                                Text(direction.title).tag(direction)
                             }
                         }
                     }
@@ -154,6 +169,16 @@ struct ReaderDisplayPanel: View {
 
     private var usesMenuPickers: Bool {
         dynamicTypeSize.isAccessibilitySize
+    }
+
+    /// Names the group being edited: "Reading Direction · Manga".
+    private var readingDirectionTitle: LocalizedStringKey {
+        switch readingDirectionGroup {
+        case .manga:
+            return "Reading Direction · \(ReaderReadingDirectionGroup.manga.title)"
+        case .other:
+            return "Reading Direction"
+        }
     }
 
     private var header: some View {
