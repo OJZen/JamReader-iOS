@@ -50,16 +50,25 @@ jobs:
         run: |
           simulator_udid="$(
             xcrun simctl list devices available -j | python3 -c '
+          import itertools
           import json
           import sys
+
+          def runtime_rank(runtime):
+              # "iOS-27-2", or a device-specific runtime such as
+              # "iOS-27-2-iPhone19-4"; prefer general runtimes, then the newest.
+              parts = runtime.rsplit(".iOS-", 1)[1].split("-")
+              version = tuple(int(part) for part in itertools.takewhile(str.isdigit, parts))
+              return (len(version) == len(parts), version)
 
           devices_by_runtime = json.load(sys.stdin)["devices"]
           ios_runtimes = sorted(
               (
-                  (tuple(int(part) for part in runtime.rsplit(".iOS-", 1)[1].split("-")), devices)
+                  (runtime_rank(runtime), devices)
                   for runtime, devices in devices_by_runtime.items()
                   if ".iOS-" in runtime
               ),
+              key=lambda entry: entry[0],
               reverse=True,
           )
           for _, devices in ios_runtimes:
