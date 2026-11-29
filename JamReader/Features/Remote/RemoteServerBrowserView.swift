@@ -7,6 +7,7 @@ struct RemoteServerBrowserView: View {
     @Environment(\.appPresenter) private var appPresenter
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     private let dependencies: AppDependencies
 
@@ -160,6 +161,7 @@ struct RemoteServerBrowserView: View {
         browserLifecycleLayer
             .overlay(alignment: .bottom) {
                 browserBottomOverlay
+                    .animation(AppAnimation.stateChange, value: bottomOverlayPhase)
             }
             .alert(item: $viewModel.alert, content: browserAlert)
             .confirmationDialog(
@@ -253,6 +255,7 @@ struct RemoteServerBrowserView: View {
                         progress: activeProgress,
                         onCancel: nil
                     )
+                    .transition(.taskProgress)
                 }
 
                 if let feedback = viewModel.feedback {
@@ -268,11 +271,18 @@ struct RemoteServerBrowserView: View {
                             viewModel.dismissFeedback()
                         }
                     )
+                    .id(feedback.id)
+                    .transition(.taskResult(reduceMotion: accessibilityReduceMotion))
                 }
             }
             .padding(.bottom, Spacing.xs)
             .staysClearOfActiveVerticalFold()
         }
+    }
+
+    /// Which cards the bottom overlay shows; progress values animate inside the card.
+    private var bottomOverlayPhase: [String] {
+        [viewModel.activeProgress == nil ? "" : "progress", viewModel.feedback?.id.uuidString ?? ""]
     }
 
     @ViewBuilder
@@ -293,7 +303,9 @@ struct RemoteServerBrowserView: View {
     private var browserToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                viewModel.toggleCurrentFolderShortcut()
+                withAnimation(AppAnimation.stateChange) {
+                    viewModel.toggleCurrentFolderShortcut()
+                }
             } label: {
                 Label(
                     viewModel.isCurrentFolderSaved
@@ -301,6 +313,7 @@ struct RemoteServerBrowserView: View {
                         : String(localized: "Save Folder"),
                     systemImage: viewModel.isCurrentFolderSaved ? "pin.fill" : "pin"
                 )
+                .stateChangeSymbolReplace()
             }
         }
         .keepsVisibleLongest()

@@ -30,6 +30,7 @@ private struct RootImportOverlayHost: View {
                         ? { controller.cancelActiveImport() }
                         : nil
                 )
+                .transition(.taskProgress)
             }
 
             if let feedback = controller.feedback {
@@ -45,8 +46,12 @@ private struct RootImportOverlayHost: View {
                         controller.dismissFeedback()
                     }
                 )
+                .id(feedback.id)
+                .transition(.taskResult(reduceMotion: accessibilityReduceMotion))
             }
         }
+        // Progress cross-fades into the result, which slides out when dismissed.
+        .animation(AppAnimation.stateChange, value: overlayPhase)
         .onChange(of: controller.feedback?.id) { _, _ in
             scheduleImportFeedbackDismissalIfNeeded()
             announceFeedbackIfNeeded()
@@ -66,6 +71,10 @@ private struct RootImportOverlayHost: View {
             importFeedbackDismissTask?.cancel()
             importFeedbackDismissTask = nil
         }
+    }
+
+    private var overlayPhase: [String] {
+        [controller.activeProgress == nil ? "" : "progress", controller.feedback?.id.uuidString ?? ""]
     }
 
     private func scheduleImportFeedbackDismissalIfNeeded() {

@@ -291,17 +291,21 @@ struct RemoteCacheSettingsView: View {
         dependencies.remoteCachePolicyStore.saveDownloadsFullCopyWhileReading(isEnabled)
     }
 
-    private func refresh() async {
+    /// `animated` after a cleanup or limit change: the bar shrinks, sizes
+    /// roll and emptied rows disable. Opening and pull-to-refresh do not animate.
+    private func refresh(animated: Bool = false) async {
         refreshGeneration &+= 1
         let generation = refreshGeneration
         let snapshot = await loadSnapshot()
         guard generation == refreshGeneration else {
             return
         }
-        remoteCacheSummary = snapshot.remoteCacheSummary
-        remoteCachePolicyPreset = snapshot.remoteCachePolicyPreset
-        remoteThumbnailCacheSummary = snapshot.remoteThumbnailCacheSummary
-        importedComicsLibrarySummary = snapshot.importedComicsLibrarySummary
+        withAnimation(animated ? AppAnimation.stateChange : nil) {
+            remoteCacheSummary = snapshot.remoteCacheSummary
+            remoteCachePolicyPreset = snapshot.remoteCachePolicyPreset
+            remoteThumbnailCacheSummary = snapshot.remoteThumbnailCacheSummary
+            importedComicsLibrarySummary = snapshot.importedComicsLibrarySummary
+        }
     }
 
     private func loadSnapshot() async -> CacheSettingsSnapshot {
@@ -369,7 +373,7 @@ struct RemoteCacheSettingsView: View {
                 dependencies.remoteOfflineLibrarySnapshotStore.invalidate()
                 try dependencies.remoteServerBrowsingService.applyCachePolicyPreset(preset)
             }
-            await refresh()
+            await refresh(animated: true)
             logger.notice(
                 "Remote cache settings policy change completed preset=\(preset.rawValue, privacy: .public)"
             )
@@ -434,7 +438,7 @@ struct RemoteCacheSettingsView: View {
         let completionAnnouncement: String
         do {
             try await runMaintenanceWork(for: action)
-            await refresh()
+            await refresh(animated: true)
             notifySettingsChanged()
             logger.notice(
                 "Remote cache settings maintenance completed action=\(action.id, privacy: .public)"
@@ -525,6 +529,7 @@ private struct StorageUsageSummary: View {
     let segments: [Segment]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     var body: some View {
         // Large text moves the size to its own line so the title keeps the width.
@@ -539,10 +544,14 @@ private struct StorageUsageSummary: View {
                 Text(Self.sizeText(totalBytes))
                     .foregroundStyle(Color.textSecondary)
                     .monospacedDigit()
+                    .stateChangeNumericText()
             }
 
             bar
                 .frame(height: 10)
+                // Reduce Motion: the new bar cross-fades in instead of resizing.
+                .id(accessibilityReduceMotion ? barSignature : [])
+                .transition(.opacity)
                 .accessibilityHidden(true)
 
             WrappingHStack(horizontalSpacing: Spacing.md, verticalSpacing: Spacing.xxs) {
@@ -554,6 +563,7 @@ private struct StorageUsageSummary: View {
                         Text(segment.title + " " + Self.sizeText(segment.bytes))
                             .font(AppFont.footnote())
                             .foregroundStyle(Color.textSecondary)
+                            .stateChangeNumericText()
                     }
                 }
             }
@@ -566,15 +576,27 @@ private struct StorageUsageSummary: View {
         segments.reduce(0) { $0 + max($1.bytes, 0) }
     }
 
+    private var barSignature: [Int64] {
+        segments.map(\.bytes)
+    }
+
+    /// Every segment stays in the bar; an emptied one shrinks to zero width
+    /// (with its gap) instead of disappearing, so cleanup reads as shrinking.
     private var bar: some View {
         GeometryReader { proxy in
-            let visible = segments.filter { $0.bytes > 0 }
+            let visibleIDs = segments.filter { $0.bytes > 0 }.map(\.id)
             let spacing: CGFloat = 2
-            let available = max(proxy.size.width - spacing * CGFloat(max(visible.count - 1, 0)), 0)
-            HStack(spacing: spacing) {
-                ForEach(visible) { segment in
+            let available = max(proxy.size.width - spacing * CGFloat(max(visibleIDs.count - 1, 0)), 0)
+            HStack(spacing: 0) {
+                ForEach(segments) { segment in
+                    let isVisible = segment.bytes > 0
                     segment.color
-                        .frame(width: max(available * CGFloat(segment.bytes) / CGFloat(max(totalBytes, 1)), 3))
+                        .frame(
+                            width: isVisible
+                                ? max(available * CGFloat(segment.bytes) / CGFloat(max(totalBytes, 1)), 3)
+                                : 0
+                        )
+                        .padding(.trailing, isVisible && segment.id != visibleIDs.last ? spacing : 0)
                 }
             }
             .frame(width: proxy.size.width, alignment: .leading)
@@ -612,6 +634,7 @@ private struct StorageItemRow: View {
                 Text(bytes > 0 ? StorageUsageSummary.sizeText(bytes) : String(localized: "None"))
                     .foregroundStyle(Color.textSecondary)
                     .monospacedDigit()
+                    .stateChangeNumericText()
 
                 Button {
                     isConfirming = true

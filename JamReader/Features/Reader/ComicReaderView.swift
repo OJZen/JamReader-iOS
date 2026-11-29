@@ -25,6 +25,7 @@ struct ComicReaderView: View {
     @State private var isShowingDisplayPanel = false
     @State private var isShowingThumbnailBrowser = false
     @State private var isShowingBookmarkLimitAlert = false
+    @State private var pageJumpRequest: ReaderPageJumpRequest?
     @State private var readStatusToastMessage: String?
     @State private var cachedFailureCover: UIImage?
     /// Keeps the cover up until the document's first page can replace it.
@@ -327,7 +328,8 @@ struct ComicReaderView: View {
                     markFirstPageShown()
                     viewModel.firstPageShown(documentIdentity: documentIdentity)
                 }
-            }
+            },
+            pageJumpRequest: pageJumpRequest
         ) { unsupportedDocument in
             ReaderFallbackStateView(
                 title: String(localized: "Reader Not Ready"),
@@ -367,6 +369,7 @@ struct ComicReaderView: View {
             onBack: dismiss.callAsFunction,
             isBookmarked: supportsBookmarks ? viewModel.currentPageIsBookmarked : nil,
             onToggleBookmark: toggleBookmark,
+            bookmarkPageIndex: viewModel.currentPageIndex,
             showsDisplaySettings: !displayPanelControls.isEmpty,
             isDisplayPanelPresented: $isShowingDisplayPanel,
             isToolsDisabled: viewModel.document == nil
@@ -378,7 +381,9 @@ struct ComicReaderView: View {
         .alert("Up to 3 Bookmarks per Comic", isPresented: $isShowingBookmarkLimitAlert) {
             ForEach(viewModel.bookmarkItems) { bookmark in
                 Button("Replace Bookmark on Page \(bookmark.pageNumber)") {
-                    viewModel.replaceBookmark(at: bookmark.pageIndex)
+                    withAnimation(AppAnimation.stateChange) {
+                        viewModel.replaceBookmark(at: bookmark.pageIndex)
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -397,6 +402,10 @@ struct ComicReaderView: View {
             presentsAsPopover: horizontalSizeClass == .regular,
             actions: ReaderDisplayPanelActions(
                 setPagingMode: { pagingMode in
+                    if viewModel.readerLayout.pagingMode != pagingMode {
+                        // The new reader dissolves out of this one.
+                        heroContext.captureModeSwitchSnapshot()
+                    }
                     viewModel.setPagingMode(pagingMode)
                     scheduleReaderSessionSynchronization()
                 },
@@ -661,7 +670,9 @@ struct ComicReaderView: View {
             isShowingBookmarkLimitAlert = true
             return
         }
-        viewModel.toggleBookmarkForCurrentPage()
+        withAnimation(AppAnimation.stateChange) {
+            viewModel.toggleBookmarkForCurrentPage()
+        }
     }
 
     /// Marking read or unread also moves the reading position; say so.
@@ -845,6 +856,7 @@ struct ComicReaderView: View {
         }
 
         readerSession.apply(.dismissPageJump)
+        pageJumpRequest = ReaderPageJumpRequest(pageIndex: pageIndex)
         updateVisiblePage(to: pageIndex)
     }
 

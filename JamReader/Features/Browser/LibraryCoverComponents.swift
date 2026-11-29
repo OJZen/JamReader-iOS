@@ -55,6 +55,8 @@ extension LibraryComicCard: Equatable {
 }
 
 private struct LibraryComicCardCover: View {
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+
     let comic: LibraryComic
     let coverURL: URL?
     let coverSource: LocalComicCoverSource?
@@ -86,10 +88,15 @@ private struct LibraryComicCardCover: View {
             .clipShape(RoundedRectangle(cornerRadius: CornerRadius.thumbnail, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 // One corner badge at a time; local comics only show the favorite star.
-                if comic.isFavorite, !showsSelectionState {
-                    LibraryCoverCornerBadge(systemImage: "star.fill", tint: .appFavorite)
-                        .padding(Spacing.xxs)
+                ZStack {
+                    if comic.isFavorite, !showsSelectionState {
+                        LibraryCoverCornerBadge(systemImage: "star.fill", tint: .appFavorite)
+                            .padding(Spacing.xxs)
+                            .transition(.stateSymbol(reduceMotion: accessibilityReduceMotion))
+                    }
                 }
+                // Favoriting the shown comic only; new or reused cells do not animate.
+                .animation(AppAnimation.stateChange, value: comic.isFavorite)
             }
             .overlay(alignment: .bottomTrailing) {
                 if showsSelectionState {

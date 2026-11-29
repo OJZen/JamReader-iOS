@@ -75,7 +75,7 @@ final class LibrarySpecialCollectionViewModel: ObservableObject, LoadableViewMod
 
     func toggleFavorite(for comic: LibraryComic) {
         let updatedValue = !comic.isFavorite
-        AppHaptics.medium()
+        AppHaptics.light()
 
         do {
             try databaseWriter.setFavorite(
@@ -104,7 +104,7 @@ final class LibrarySpecialCollectionViewModel: ObservableObject, LoadableViewMod
             return true
         }
 
-        AppHaptics.medium()
+        AppHaptics.light()
 
         do {
             try databaseWriter.setFavorite(

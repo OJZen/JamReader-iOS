@@ -149,6 +149,27 @@ enum AppAnimation {
     static let overlayPop = Animation.spring(response: 0.3, dampingFraction: 0.75)
     static let quickFade = Animation.easeInOut(duration: 0.15)
     static let standard = Animation.easeInOut(duration: 0.2)
+
+    /// State changes: symbol replace, rolling counts, task progress, the
+    /// storage bar. A spring, so a newer change retargets from what is on
+    /// screen instead of restarting.
+    static let stateChange = Animation.snappy(duration: stateChangeDuration)
+    static let stateChangeDuration: TimeInterval = 0.3
+
+    /// Reading Mode switch: the outgoing reader cross-dissolves into the
+    /// new one (UIKit, since both readers are UIKit containers).
+    static let modeSwitchDuration: TimeInterval = 0.15
+
+    /// Page jump from the page-jump overlay: the new page travels this
+    /// fraction of the viewport width while the old page fades out.
+    static let pageJumpPushFraction: CGFloat = 0.3
+    static let pageJumpDuration: TimeInterval = 0.32
+
+    /// UIKit timing of the page jump (a no-bounce spring, `.smooth`).
+    /// The paged reader is UIKit, so it runs on `UIViewPropertyAnimator`.
+    static var pageJump: UISpringTimingParameters {
+        UISpringTimingParameters(duration: pageJumpDuration, bounce: 0)
+    }
 }
 
 // MARK: - Layout Constants

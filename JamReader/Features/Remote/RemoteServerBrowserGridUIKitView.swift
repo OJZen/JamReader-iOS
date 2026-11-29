@@ -1174,6 +1174,7 @@ private final class RemoteBrowserGridCell: UICollectionViewCell {
     private var progressFraction: CGFloat = 0
     private var thumbnailTask: Task<Void, Never>?
     private var representedItemID: String?
+    private var representedCacheAvailability: RemoteComicCachedAvailability?
     private var registeredHeroSourceID: String?
     private var onAccessibilityActivate: (() -> Void)?
 
@@ -1193,6 +1194,7 @@ private final class RemoteBrowserGridCell: UICollectionViewCell {
         unregisterHeroSourceIfNeeded()
         onAccessibilityActivate = nil
         representedItemID = nil
+        representedCacheAvailability = nil
         thumbnailImageView.image = nil
         thumbnailImageView.isHidden = true
         thumbnailPlaceholderView.isHidden = true
@@ -1217,8 +1219,18 @@ private final class RemoteBrowserGridCell: UICollectionViewCell {
         allowsRemoteFetch: Bool,
         onActivate: @escaping () -> Void
     ) {
+        // Only a change for the comic this cell already shows animates, such
+        // as an offline copy finishing; reuse and first display do not.
+        let animatesCacheChange = representedItemID == row.item.id
+            && representedCacheAvailability != nil
+            && representedCacheAvailability != row.cacheAvailability
+        let wasCacheBadgeVisible = !cacheBadgeView.isHidden
         representedItemID = row.item.id
+        representedCacheAvailability = row.cacheAvailability
         configureTitleText(for: row.item)
+        if animatesCacheChange {
+            metadataLabel.addStateChangeCrossFade()
+        }
         metadataLabel.text = metadataText(for: row)
         updateHeroSourceRegistration(for: row.item)
         imageHeightConstraint?.constant = itemWidth / AppLayout.coverAspectRatio
@@ -1248,7 +1260,11 @@ private final class RemoteBrowserGridCell: UICollectionViewCell {
                 prefersLocalCache: row.cacheAvailability.kind == .current,
                 itemWidth: itemWidth
             )
-            updateCacheBadge(for: row.cacheAvailability)
+            updateCacheBadge(
+                for: row.cacheAvailability,
+                animated: animatesCacheChange,
+                wasVisible: wasCacheBadgeVisible
+            )
             updateProgressBar(for: row.readingSession)
         } else if row.item.canOpenAsComic {
             configureComicThumbnail(
@@ -1260,7 +1276,11 @@ private final class RemoteBrowserGridCell: UICollectionViewCell {
                 allowsRemoteFetch: allowsRemoteFetch
             )
             symbolView.isHidden = true
-            updateCacheBadge(for: row.cacheAvailability)
+            updateCacheBadge(
+                for: row.cacheAvailability,
+                animated: animatesCacheChange,
+                wasVisible: wasCacheBadgeVisible
+            )
             updateProgressBar(for: row.readingSession)
         } else {
             thumbnailTask?.cancel()
@@ -1628,16 +1648,18 @@ private final class RemoteBrowserGridCell: UICollectionViewCell {
         self.registeredHeroSourceID = nil
     }
 
-    private func updateCacheBadge(for availability: RemoteComicCachedAvailability) {
-        guard let status = availability.statusBadgeStatus,
-              let systemImage = status.systemImage else {
-            cacheBadgeView.isHidden = true
-            return
-        }
-
-        cacheBadgeView.image = UIImage(systemName: systemImage)
-        cacheBadgeView.tintColor = status.foregroundUIColor
-        cacheBadgeView.isHidden = false
+    private func updateCacheBadge(
+        for availability: RemoteComicCachedAvailability,
+        animated: Bool,
+        wasVisible: Bool
+    ) {
+        let status = availability.statusBadgeStatus
+        cacheBadgeView.setStateSymbol(
+            status?.systemImage,
+            tintColor: status?.foregroundUIColor,
+            animated: animated,
+            wasVisible: wasVisible
+        )
     }
 
     private func updateProgressBar(for session: RemoteComicReadingSession?) {

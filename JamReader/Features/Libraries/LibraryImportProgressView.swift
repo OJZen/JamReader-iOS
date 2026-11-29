@@ -27,6 +27,8 @@ struct TaskBannerContent: Equatable {
 struct TaskBanner: View {
     private static let successDismissDelay: Duration = .seconds(4)
 
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+
     let content: TaskBannerContent
     var actionTitle: String?
     var action: (() -> Void)?
@@ -42,12 +44,14 @@ struct TaskBanner: View {
                 Text(content.title)
                     .font(AppFont.subheadline(.semibold))
                     .foregroundStyle(Color.textPrimary)
+                    .contentTransition(.opacity)
 
                 if let detail = content.detail {
                     Text(detail)
                         .font(AppFont.footnote().monospacedDigit())
                         .foregroundStyle(Color.textSecondary)
                         .lineLimit(2)
+                        .stateChangeNumericText()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -61,7 +65,9 @@ struct TaskBanner: View {
             }
 
             if let onClose {
-                Button(action: onClose) {
+                Button {
+                    close(onClose)
+                } label: {
                     Image(systemName: "xmark")
                         .font(AppFont.caption(.bold))
                         .foregroundStyle(Color.textSecondary)
@@ -80,6 +86,14 @@ struct TaskBanner: View {
         .frame(minHeight: 60)
         .background(.regularMaterial, in: floatingContainerShape(cornerRadius: CornerRadius.xl))
         .appShadow(AppShadow.lg)
+        // Progress interpolates, counts roll and the finished icon replaces
+        // the ring; each update retargets the one before it.
+        .animation(AppAnimation.stateChange, value: content)
+        .transition(
+            accessibilityReduceMotion
+                ? .opacity
+                : .move(edge: .bottom).combined(with: .opacity)
+        )
         .task(id: content) {
             guard content.phase == .succeeded, let onClose else {
                 return
@@ -88,6 +102,13 @@ struct TaskBanner: View {
             guard !Task.isCancelled else {
                 return
             }
+            close(onClose)
+        }
+    }
+
+    /// Closing slides the bar out; the caller only clears its state.
+    private func close(_ onClose: () -> Void) {
+        withAnimation(AppAnimation.stateChange) {
             onClose()
         }
     }
@@ -100,19 +121,23 @@ struct TaskBanner: View {
                 ProgressView(value: fraction)
                     .progressViewStyle(.circular)
                     .tint(.appJam)
+                    .transition(.opacity)
             } else {
                 ProgressView()
+                    .transition(.opacity)
             }
         case .succeeded:
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)
                 .foregroundStyle(Color.appSuccess)
                 .accessibilityHidden(true)
+                .transition(.stateSymbol(reduceMotion: accessibilityReduceMotion))
         case .needsAttention:
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.title3)
                 .foregroundStyle(Color.appWarning)
                 .accessibilityHidden(true)
+                .transition(.stateSymbol(reduceMotion: accessibilityReduceMotion))
         }
     }
 }

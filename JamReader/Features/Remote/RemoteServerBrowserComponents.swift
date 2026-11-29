@@ -923,6 +923,7 @@ struct RemoteBrowserImportProgressView: View {
                         Text("\(Int((fraction * 100).rounded()))%")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .stateChangeNumericText()
                     }
                 }
 
@@ -931,6 +932,7 @@ struct RemoteBrowserImportProgressView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .stateChangeNumericText()
                 }
 
                 if let fraction = progress.clampedFraction {
@@ -955,6 +957,8 @@ struct RemoteBrowserImportProgressView: View {
                         .padding(.top, Spacing.xxxs)
                 }
             }
+            // The bar interpolates and counts roll; each update retargets.
+            .animation(AppAnimation.stateChange, value: progress)
         }
     }
 }
@@ -999,6 +1003,7 @@ struct RemoteBrowserCollapsibleImportProgressView: View {
                                 Text("\(Int((fraction * 100).rounded()))%")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
+                                    .stateChangeNumericText()
                             }
                         }
 
@@ -1007,6 +1012,7 @@ struct RemoteBrowserCollapsibleImportProgressView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
+                                .stateChangeNumericText()
                         }
                     }
 
@@ -1050,6 +1056,7 @@ struct RemoteBrowserCollapsibleImportProgressView: View {
                         .padding(.top, Spacing.xxxs)
                 }
             }
+            .animation(AppAnimation.stateChange, value: progress)
         }
         .frame(maxWidth: 360, alignment: .trailing)
     }
@@ -1066,6 +1073,7 @@ struct RemoteBrowserCollapsibleImportProgressView: View {
                 lineWidth: 5,
                 contentMode: .percentage
             )
+            .animation(AppAnimation.stateChange, value: progress)
             .background(
                 Circle()
                     .fill(Color.white.opacity(0.08))
@@ -1233,6 +1241,7 @@ private struct RemoteBrowserImportOrb: View {
                     .foregroundStyle(Color.primary.opacity(0.94))
                     .minimumScaleFactor(0.65)
                     .lineLimit(1)
+                    .stateChangeNumericText()
             }
         }
         .frame(width: size, height: size)

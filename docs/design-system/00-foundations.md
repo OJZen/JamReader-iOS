@@ -74,10 +74,36 @@ This file owns visual and copy foundations. See the [README](README.md) in this 
 
 ### Motion
 
-- Animation explains state changes, not decoration. Reuse `AppAnimation`: `chromeToggle` (spring 0.35 / 0.82) for tools, `sheetPresent` for sheets, `overlayPop` for overlays, and `quickFade` (0.15s) for light transitions.
+- Animation explains state changes, not decoration. Reuse `AppAnimation`: `chromeToggle` (spring 0.35 / 0.82) for tools, `sheetPresent` for sheets, `overlayPop` for overlays, `quickFade` (0.15s) for light transitions, `stateChange` (snappy 0.3s) for the state changes below, `pageJump` (no-bounce UIKit spring, 0.32s, `pageJumpPushFraction` 0.3) for the page jump, and `modeSwitchDuration` (0.15s) for the Reading Mode cross-dissolve. Implementation differences are listed under [Motion](05-batches.md#motion).
 - Comic opening and closing share one hero transition: the cover flies to the page's reader position on open; on close, the current page flies back and fades into the cover en route. Only one comic image moves throughout, with the original cover hidden during flight. The reader's black background only fades, without moving. During downward/rightward dismissal, the page follows the finger and continues flying back from the release position. If the cover is offscreen or the reader has switched comics, the page shrinks and fades in place.
 - With Reduce Motion enabled, hero transitions use a crossfade and list insertion/deletion has no positional animation.
 - Do not animate large layout changes or frequent progress updates.
+
+#### State-Change Motion (confirmed 2026-11-26)
+
+Prototype: JamReader prototype canvas, motion row (`MotionBookmark`, `MotionOffline`, `MotionPageJump`, `MotionSelect`, `MotionStorage`, `MotionModeSwitch`) and the `MotionSpec` board. The prototype is a web approximation; on device, system effects win. Do not hand-build what a system control already animates.
+
+| Scenario | Effect | Implementation | Decision |
+| --- | --- | --- | --- |
+| Bookmark (reader top bar), Favorite, Save Folder pin | Outline ↔ filled symbol replace; one light haptic | `.contentTransition(.symbolEffect(.replace))` on the symbol (iOS 18 uses Magic Replace automatically); `.sensoryFeedback(.impact(weight: .light), trigger:)`. No bounce | Do |
+| Offline copy finishes (remote directory cover) | “Available Offline” badge and subtitle replace in when that copy's state changes | Same replace transition on the existing badge / subtitle; no new per-comic state | Do |
+| Offline / import task progress | Task banner: progress interpolates, count digits roll, finished state swaps icon to a check and title to the result, then slides out as today | `ProgressView` with animated value, `.contentTransition(.numericText())` on counts, symbol replace on the icon | Do |
+| Per-cover download progress ring | — | Needs per-comic download state in remote directories, which does not exist | Not now |
+| Page jump (page-jump overlay “OK”) | New page pushes in 30% of the width from the reading direction's “next” side (from the right in Left to Right, from the left in Right to Left; reversed for backward jumps) while fading in; a snapshot of the old page fades out (~0.32 s) | Snapshot the visible spread, jump without animation, then animate the snapshot out and the new content in. Never animate the scroll view through intermediate pages | Do |
+| Page-jump preview | Same scale + fade as the bottom bar's floating preview | Shipped in e56c4d6 | Done |
+| Reading Mode switch (paged ↔ vertical) | 0.15 s cross-dissolve; stay on the same page | `UIView.transition(with:duration: 0.15, options: .transitionCrossDissolve)` around the container swap | Do |
+| Selection mode | Selection circles fade/scale in without overshoot; Done / Select All appear through system toolbar items (Liquid Glass morph on iOS 26); tab bar ↔ bottom toolbar by the system | System edit mode and system bar items only. “N Selected” is the navigation title: no numeric roll. No haptic on checking (matches Photos) | Do (system) |
+| Storage cleanup | Usage-bar segment shrinks, totals roll digit by digit, row subtitle replaces, button disables | `withAnimation(AppAnimation.stateChange)` + `.contentTransition(.numericText())` | Do |
+| Alerts, menus, sheets | System animation | System `Alert` / `Menu` / sheet | System |
+
+Rules:
+
+- Add tokens to `AppAnimation` instead of inline curves, e.g. `stateChange = .snappy(duration: 0.3)`, `pageJump = .smooth(duration: 0.32)`; keep the existing tokens. Animations must be interruptible: a new state change retargets from the current presentation, it does not restart.
+- **Reduce Motion:** positional moves and scale become cross-fades; symbol replace falls back to the system's reduced form; page jump cross-fades. Haptics stay.
+- **Prefer Cross-Fade Transitions** (`UIAccessibility.prefersCrossFadeTransitions`): page jump cross-fades even when Reduce Motion is off.
+- Haptics through `sensoryFeedback` (or one shared UIKit helper): light impact for Bookmark, Favorite and Save Folder only. Existing page-turn feedback is unchanged.
+- **Protected navigation is excluded:** no animation may be added to or changed in `ReaderBottomBar` / `ReaderThumbnailScrubber` / `ReaderFloatingPagePreview` / `ReaderVerticalThumbnailRail`, including the page-number chip text (it updates without a transition).
+- No decorative motion: no staggered list entrances, no looping idle animations, no animation on frequent progress such as reading position.
 
 ### States
 

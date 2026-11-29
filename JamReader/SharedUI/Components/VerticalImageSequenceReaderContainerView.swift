@@ -118,6 +118,7 @@ struct VerticalImageSequenceReaderContainerView: UIViewControllerRepresentable {
         context.coordinator.onFirstPageShown = onFirstPageShown
         context.coordinator.attach(to: viewController)
         context.coordinator.scrollToPage(index: clampedPageIndex(initialPageIndex), animated: false)
+        heroContext.playModeSwitchCrossFade(over: viewController.view)
         return viewController
     }
 

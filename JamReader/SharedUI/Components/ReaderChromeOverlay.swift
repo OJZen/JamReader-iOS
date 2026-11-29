@@ -372,6 +372,9 @@ struct ReaderTopBar<DisplayPanel: View, MoreMenu: View>: View {
     /// `nil` hides the bookmark button, for documents without pages.
     let isBookmarked: Bool?
     let onToggleBookmark: () -> Void
+    /// The page the bookmark state belongs to. A new page swaps the symbol
+    /// as a new view, so only a toggle on the same page plays the replace.
+    var bookmarkPageIndex: Int = 0
     /// Hides Aa when no display setting applies to the document.
     let showsDisplaySettings: Bool
     @Binding var isDisplayPanelPresented: Bool
@@ -415,6 +418,8 @@ struct ReaderTopBar<DisplayPanel: View, MoreMenu: View>: View {
                         isBookmarked ? "bookmark.fill" : "bookmark",
                         color: isBookmarked ? .appReaderAccent : .white
                     )
+                    .stateChangeSymbolReplace()
+                    .id(bookmarkPageIndex)
                 }
                 .accessibilityLabel(Text(isBookmarked ? "Remove Bookmark" : "Add Bookmark"))
             }

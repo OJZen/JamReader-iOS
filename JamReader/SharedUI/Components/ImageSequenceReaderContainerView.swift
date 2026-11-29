@@ -12,6 +12,8 @@ struct ImageSequenceReaderContainerView: UIViewControllerRepresentable {
     let onReaderTap: (ReaderTapRegion) -> Void
     let onZoomStateChanged: ((Bool) -> Void)?
     let onFirstPageShown: () -> Void
+    /// The latest page-jump overlay commit; its page change animates once.
+    var pageJumpRequest: ReaderPageJumpRequest? = nil
 
     func makeUIViewController(context: Context) -> ReaderPagedCollectionViewController {
         let viewController = ReaderPagedCollectionViewController(
@@ -19,9 +21,11 @@ struct ImageSequenceReaderContainerView: UIViewControllerRepresentable {
             layout: layout,
             onPageChanged: onPageChanged,
             onReaderTap: onReaderTap,
-            initialPageIndex: clampedPageIndex(initialPageIndex)
+            initialPageIndex: clampedPageIndex(initialPageIndex),
+            handledPageJumpRequestID: pageJumpRequest?.id
         )
         heroContext.pageSource = viewController
+        heroContext.playModeSwitchCrossFade(over: viewController.view)
         return viewController
     }
 
@@ -34,7 +38,8 @@ struct ImageSequenceReaderContainerView: UIViewControllerRepresentable {
         viewController.update(
             document: document,
             layout: layout,
-            requestedPageIndex: clampedPageIndex(initialPageIndex)
+            requestedPageIndex: clampedPageIndex(initialPageIndex),
+            pageJumpRequest: pageJumpRequest
         )
     }
 
@@ -64,6 +69,69 @@ enum ReaderSpreadWillDisplayAction: Equatable {
         return displayedSpreadIndex == currentSpreadIndex
             ? .preserveCurrentViewport
             : .prepareForPresentation
+    }
+}
+
+/// One commit of the page-jump overlay. Only these animate in the paged
+/// reader; the thumbnail list, bookmarks and other jumps stay instant.
+struct ReaderPageJumpRequest: Equatable {
+    let id = UUID()
+    let pageIndex: Int
+}
+
+/// How the paged reader shows a page-jump overlay commit: the old spread is
+/// a snapshot that fades out while the new one pushes in or cross-fades.
+enum ReaderPageJumpTransition: Equatable {
+    enum Edge: Equatable {
+        case left
+        case right
+    }
+
+    /// The new spread enters from `edge`, travelling part of the width.
+    case push(from: Edge)
+    case crossFade
+
+    /// `nil` when the spread does not change. The new spread enters from the
+    /// side of the screen it sits on: from the right for a forward jump in
+    /// left to right, from the left in right to left, reversed backward.
+    static func resolve(
+        fromSpreadIndex: Int,
+        toSpreadIndex: Int,
+        spreadCount: Int,
+        readingDirection: ReaderReadingDirection,
+        reduceMotion: Bool,
+        prefersCrossFade: Bool
+    ) -> ReaderPageJumpTransition? {
+        guard fromSpreadIndex != toSpreadIndex else {
+            return nil
+        }
+        if reduceMotion || prefersCrossFade {
+            return .crossFade
+        }
+
+        let fromSlot = ReaderPagingDirection.slot(
+            forIndex: fromSpreadIndex,
+            count: spreadCount,
+            direction: readingDirection
+        )
+        let toSlot = ReaderPagingDirection.slot(
+            forIndex: toSpreadIndex,
+            count: spreadCount,
+            direction: readingDirection
+        )
+        return .push(from: toSlot > fromSlot ? .right : .left)
+    }
+
+    /// Where the new spread starts, horizontally, before it settles at 0.
+    func initialOffsetX(viewportWidth: CGFloat) -> CGFloat {
+        switch self {
+        case .push(from: .right):
+            return viewportWidth * AppAnimation.pageJumpPushFraction
+        case .push(from: .left):
+            return -viewportWidth * AppAnimation.pageJumpPushFraction
+        case .crossFade:
+            return 0
+        }
     }
 }
 
@@ -219,14 +287,19 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
     private var lastSuccessfulPageTurnUptimeNanoseconds: UInt64?
     private var animatedTransitionTargetSpreadIndex: Int?
     private var isViewportTransitionInFlight = false
+    private var handledPageJumpRequestID: UUID?
+    private var pageJumpAnimator: UIViewPropertyAnimator?
+    private var pageJumpSnapshotView: UIView?
 
     init(
         document: ImageSequenceComicDocument,
         layout: ReaderDisplayLayout,
         onPageChanged: @escaping (Int) -> Void,
         onReaderTap: @escaping (ReaderTapRegion) -> Void,
-        initialPageIndex: Int
+        initialPageIndex: Int,
+        handledPageJumpRequestID: UUID? = nil
     ) {
+        self.handledPageJumpRequestID = handledPageJumpRequestID
         self.document = document
         self.layout = layout
         self.spreads = ReaderSpreadDescriptor.makeSpreads(pageCount: document.pageCount, layout: layout)
@@ -335,6 +408,7 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
+        finishPageJumpTransition()
         isViewportTransitionInFlight = true
         coordinator.animate(alongsideTransition: { _ in
             let itemSize = self.pageItemSize(for: size)
@@ -446,8 +520,16 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
     func update(
         document: ImageSequenceComicDocument,
         layout: ReaderDisplayLayout,
-        requestedPageIndex: Int
+        requestedPageIndex: Int,
+        pageJumpRequest: ReaderPageJumpRequest? = nil
     ) {
+        // A request animates once, and only the change it asked for.
+        let isNewPageJump = pageJumpRequest.map {
+            $0.id != handledPageJumpRequestID && $0.pageIndex == requestedPageIndex
+        } ?? false
+        if let pageJumpRequest {
+            handledPageJumpRequestID = pageJumpRequest.id
+        }
         let previousLayout = self.layout
         let documentChanged = self.document.url != document.url
             || self.document.pageNames != document.pageNames
@@ -464,6 +546,7 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         if documentChanged || (layoutChanged && !pageSpacingOnlyChanged) {
             self.spreads = ReaderSpreadDescriptor.makeSpreads(pageCount: document.pageCount, layout: layout)
             staleRequestedPageIndexToIgnore = nil
+            finishPageJumpTransition()
             clearControllerCache()
             collectionView.reloadData()
             displaySpread(containing: requestedPageIndex, animated: false)
@@ -489,7 +572,111 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
             return
         }
 
+        if isNewPageJump {
+            jumpToSpread(containing: requestedPageIndex)
+            return
+        }
+
         displaySpread(containing: requestedPageIndex, animated: false)
+    }
+
+    // MARK: - Page Jump
+
+    /// Shows the page-jump target without scrolling through the pages in
+    /// between: a snapshot of what is on screen fades out while the target
+    /// pushes in from its side (or cross-fades with Reduce Motion or Prefer
+    /// Cross-Fade Transitions). A newer jump snapshots the screen mid-flight
+    /// and continues from there.
+    private func jumpToSpread(containing pageIndex: Int) {
+        guard let targetSpreadIndex = ReaderSpreadDescriptor.spreadIndex(containing: pageIndex, in: spreads) else {
+            return
+        }
+
+        let transition = ReaderPageJumpTransition.resolve(
+            fromSpreadIndex: currentSpreadIndex,
+            toSpreadIndex: targetSpreadIndex,
+            spreadCount: spreads.count,
+            readingDirection: layout.readingDirection,
+            reduceMotion: UIAccessibility.isReduceMotionEnabled,
+            prefersCrossFade: UIAccessibility.prefersCrossFadeTransitions
+        )
+        // Freeze a running jump where it is on screen (its presentation
+        // layers), so the snapshot below continues from there instead of
+        // from the jump's end state.
+        let isInterruptingJump = pageJumpAnimator != nil
+        if let pageJumpAnimator {
+            let collectionLayer = collectionView.layer.presentation()
+            let snapshotLayer = pageJumpSnapshotView?.layer.presentation()
+            pageJumpAnimator.stopAnimation(true)
+            self.pageJumpAnimator = nil
+            if let collectionLayer {
+                collectionView.alpha = CGFloat(collectionLayer.opacity)
+                collectionView.layer.transform = collectionLayer.transform
+            }
+            if let snapshotLayer {
+                pageJumpSnapshotView?.alpha = CGFloat(snapshotLayer.opacity)
+            }
+        }
+        let viewportWidth = collectionView.bounds.width
+        guard let transition,
+              viewportWidth > 0,
+              view.window != nil,
+              !isViewportTransitionInFlight,
+              // A plain snapshot shows the last committed state, which for a
+              // running jump is its end; render the frozen values first.
+              let snapshot = view.snapshotView(afterScreenUpdates: isInterruptingJump)
+        else {
+            finishPageJumpTransition()
+            displaySpread(at: targetSpreadIndex, animated: false)
+            return
+        }
+
+        finishPageJumpTransition()
+        snapshot.frame = view.bounds
+        snapshot.isUserInteractionEnabled = false
+        snapshot.accessibilityElementsHidden = true
+        view.addSubview(snapshot)
+        pageJumpSnapshotView = snapshot
+
+        displaySpread(at: targetSpreadIndex, animated: false)
+
+        collectionView.transform = CGAffineTransform(
+            translationX: transition.initialOffsetX(viewportWidth: viewportWidth),
+            y: 0
+        )
+        collectionView.alpha = 0
+
+        let animator = UIViewPropertyAnimator(
+            duration: AppAnimation.pageJumpDuration,
+            timingParameters: AppAnimation.pageJump
+        )
+        animator.addAnimations { [weak self, weak snapshot] in
+            snapshot?.alpha = 0
+            self?.collectionView.transform = .identity
+            self?.collectionView.alpha = 1
+        }
+        animator.addCompletion { [weak self, weak snapshot] _ in
+            snapshot?.removeFromSuperview()
+            guard let self, self.pageJumpAnimator === animator else {
+                return
+            }
+            self.pageJumpAnimator = nil
+            self.pageJumpSnapshotView = nil
+        }
+        pageJumpAnimator = animator
+        animator.startAnimation()
+    }
+
+    /// Ends a running page jump at its final state.
+    private func finishPageJumpTransition() {
+        if let pageJumpAnimator {
+            pageJumpAnimator.stopAnimation(true)
+            self.pageJumpAnimator = nil
+        }
+        pageJumpSnapshotView?.removeFromSuperview()
+        pageJumpSnapshotView = nil
+        collectionView.transform = .identity
+        collectionView.alpha = 1
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {

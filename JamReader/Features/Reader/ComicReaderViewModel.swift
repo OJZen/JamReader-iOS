@@ -526,7 +526,7 @@ final class ComicReaderViewModel: ObservableObject, LoadableViewModel {
             return
         }
         let updatedValue = !isFavorite
-        AppHaptics.medium()
+        AppHaptics.light()
 
         do {
             let result = try dependencies.comicReaderStateStore.setFavorite(

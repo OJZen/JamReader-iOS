@@ -170,6 +170,9 @@ final class ReaderHeroContext {
     var isShowingOpenedComic = true
     var content = ReaderHeroContent.openingState
 
+    private var modeSwitchSnapshot: UIView?
+    private var modeSwitchSnapshotTime: TimeInterval = 0
+
     private var isDragging = false
     private var dragHero: ReaderHeroView?
     private var dragStartFrame: CGRect = .zero
@@ -185,6 +188,42 @@ final class ReaderHeroContext {
 
     var sourceCornerRadius: CGFloat {
         sourceID.map(HeroSourceRegistry.shared.cornerRadius(for:)) ?? CornerRadius.thumbnail
+    }
+
+    // MARK: Reading Mode switch
+
+    /// Call right before the Reading Mode changes: keeps what the current
+    /// reader shows, for the next reader to dissolve out of.
+    func captureModeSwitchSnapshot() {
+        modeSwitchSnapshot = (pageSource as? UIViewController)?.view.snapshotView(afterScreenUpdates: false)
+        modeSwitchSnapshotTime = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Called by a reader container when it is created: if a mode switch
+    /// just happened, the old reader fades out over it (0.15 s cross-dissolve).
+    /// The new reader stays live underneath, on the same page.
+    func playModeSwitchCrossFade(over view: UIView) {
+        defer {
+            modeSwitchSnapshot = nil
+        }
+        guard let snapshot = modeSwitchSnapshot,
+              ProcessInfo.processInfo.systemUptime - modeSwitchSnapshotTime < 1 else {
+            return
+        }
+
+        snapshot.frame = CGRect(origin: .zero, size: snapshot.bounds.size)
+        snapshot.isUserInteractionEnabled = false
+        snapshot.accessibilityElementsHidden = true
+        view.addSubview(snapshot)
+        UIView.animate(
+            withDuration: AppAnimation.modeSwitchDuration,
+            delay: 0,
+            options: [.curveEaseInOut, .beginFromCurrentState]
+        ) {
+            snapshot.alpha = 0
+        } completion: { _ in
+            snapshot.removeFromSuperview()
+        }
     }
 
     /// Shared by the flying cover and the opening state, so they meet exactly.

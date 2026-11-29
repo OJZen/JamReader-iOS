@@ -749,8 +749,8 @@ struct LibraryComicCollectionPage<Model: LibraryComicCollectionModel, MenuConten
         )
     }
 
+    /// No haptic when checking, as in Photos (docs/design-system/00-foundations.md).
     private func toggleSelection(for comic: LibraryComic) {
-        AppHaptics.selection()
         if selectedComicIDs.contains(comic.id) {
             selectedComicIDs.remove(comic.id)
         } else {
@@ -764,7 +764,6 @@ struct LibraryComicCollectionPage<Model: LibraryComicCollectionModel, MenuConten
             return
         }
 
-        AppHaptics.selection()
         if areAllVisibleComicsSelected {
             selectedComicIDs.subtract(visibleIDs)
         } else {

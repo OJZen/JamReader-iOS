@@ -1059,42 +1059,50 @@ struct LibraryBrowserView: View {
 
     // MARK: - Task bar
 
+    /// One banner whose content changes, so a finished import swaps its
+    /// icon and title in place instead of replacing the bar.
     @ViewBuilder
     private var taskBanner: some View {
+        if let state = taskBannerState {
+            TaskBanner(content: state.content, onClose: state.onClose)
+        }
+    }
+
+    private var taskBannerState: (content: TaskBannerContent, onClose: (() -> Void)?)? {
         if viewModel.isImportingComics {
-            TaskBanner(
-                content: viewModel.importProgress?.taskBannerContent(
+            return (
+                viewModel.importProgress?.taskBannerContent(
                     destinationName: importDestinationName
                 ) ?? TaskBannerContent(
                     phase: .running(fraction: nil),
                     title: String(localized: "Preparing Import"),
                     detail: String(localized: "To \(importDestinationName)")
                 ),
-                onClose: viewModel.cancelComicImport
+                viewModel.cancelComicImport
             )
         } else if let scanProgress = viewModel.scanProgress {
             // Scans cannot be cancelled, so there is no ×.
-            TaskBanner(
-                content: TaskBannerContent(
+            return (
+                TaskBannerContent(
                     phase: .running(fraction: nil),
                     title: scanProgress.title,
                     detail: scanProgress.detailLine
-                )
+                ),
+                nil
             )
         } else if let taskResult = viewModel.taskResult {
-            TaskBanner(content: taskResult) {
-                viewModel.taskResult = nil
-            }
+            return (taskResult, { viewModel.taskResult = nil })
         } else if let completion = viewModel.scanCompletion {
-            TaskBanner(
-                content: TaskBannerContent(
+            return (
+                TaskBannerContent(
                     phase: .succeeded,
                     title: completion.title,
                     detail: completion.message
                 ),
-                onClose: viewModel.dismissScanCompletion
+                viewModel.dismissScanCompletion
             )
         }
+        return nil
     }
 
     private var importDestinationName: String {
@@ -1472,8 +1480,8 @@ struct LibraryBrowserView: View {
         )
     }
 
+    /// No haptic when checking, as in Photos (docs/design-system/00-foundations.md).
     private func toggleSelection(for comic: LibraryComic) {
-        AppHaptics.selection()
         if selectedComicIDs.contains(comic.id) {
             selectedComicIDs.remove(comic.id)
         } else {
@@ -1492,8 +1500,6 @@ struct LibraryBrowserView: View {
         guard !visibleIDs.isEmpty else {
             return
         }
-
-        AppHaptics.selection()
 
         if areAllVisibleComicsSelected {
             selectedComicIDs.subtract(visibleIDs)

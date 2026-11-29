@@ -1216,6 +1216,12 @@ final class RemoteBrowserListItemCardView: UIView {
         usesEmbeddedTapHandler: Bool = true,
         onOpenItem: @escaping (RemoteDirectoryItem) -> Void
     ) {
+        // Only a change for the comic this card already shows animates, such
+        // as an offline copy finishing; reuse and first display do not.
+        let animatesCacheChange = row != nil
+            && rowModel?.item.id == row?.item.id
+            && rowModel?.cacheAvailability != row?.cacheAvailability
+        let wasCacheStatusVisible = !cacheStatusIconView.isHidden
         prepareForReuseCard()
 
         guard let row else {
@@ -1228,6 +1234,9 @@ final class RemoteBrowserListItemCardView: UIView {
         self.onOpenItem = onOpenItem
         representedItemID = row.item.id
         titleLabel.text = row.item.name
+        if animatesCacheChange {
+            metadataLabel.addStateChangeCrossFade()
+        }
         metadataLabel.text = metadataText(for: row)
         updateHeroSourceRegistration(for: row.item)
         cardView.alpha = 1
@@ -1260,7 +1269,11 @@ final class RemoteBrowserListItemCardView: UIView {
                 browsingService: browsingService,
                 prefersLocalCache: row.cacheAvailability.kind == .current
             )
-            updateCacheStatusIcon(for: row.cacheAvailability)
+            updateCacheStatusIcon(
+                for: row.cacheAvailability,
+                animated: animatesCacheChange,
+                wasVisible: wasCacheStatusVisible
+            )
         } else if row.item.canOpenAsComic {
             configureComicThumbnail(
                 item: row.item,
@@ -1270,7 +1283,11 @@ final class RemoteBrowserListItemCardView: UIView {
                 allowsRemoteFetch: allowsRemoteFetch
             )
             symbolTileView.isHidden = true
-            updateCacheStatusIcon(for: row.cacheAvailability)
+            updateCacheStatusIcon(
+                for: row.cacheAvailability,
+                animated: animatesCacheChange,
+                wasVisible: wasCacheStatusVisible
+            )
         } else {
             thumbnailTask?.cancel()
             thumbnailTask = nil
@@ -1630,16 +1647,18 @@ final class RemoteBrowserListItemCardView: UIView {
         self.registeredHeroSourceID = nil
     }
 
-    private func updateCacheStatusIcon(for availability: RemoteComicCachedAvailability) {
-        guard let status = availability.statusBadgeStatus,
-              let systemImage = status.systemImage else {
-            cacheStatusIconView.isHidden = true
-            return
-        }
-
-        cacheStatusIconView.image = UIImage(systemName: systemImage)
-        cacheStatusIconView.tintColor = status.foregroundUIColor
-        cacheStatusIconView.isHidden = false
+    private func updateCacheStatusIcon(
+        for availability: RemoteComicCachedAvailability,
+        animated: Bool,
+        wasVisible: Bool
+    ) {
+        let status = availability.statusBadgeStatus
+        cacheStatusIconView.setStateSymbol(
+            status?.systemImage,
+            tintColor: status?.foregroundUIColor,
+            animated: animated,
+            wasVisible: wasVisible
+        )
     }
 
     private func metadataText(for row: RemoteBrowserListRowModel) -> String {

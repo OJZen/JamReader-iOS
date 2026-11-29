@@ -41,6 +41,22 @@ Offline Shelf no longer has a whole-server clear entry, but the old `RemoteOffli
 
 See [motion](00-foundations.md#motion) for transition visuals and [transition maintenance](../maintenance-pitfalls.md#72-hero-animations-depend-on-source-frames-that-can-expire-after-background-restoration) for source-frame and page-handoff constraints. See [performance maintenance](../maintenance-pitfalls.md#95-image-decoding-and-cache-file-locks-must-stay-off-the-main-thread) for loading order, decoding, and cache-lock rules; do not repeat fix logs here.
 
+## Motion
+
+How the [state-change motion](00-foundations.md#state-change-motion-confirmed-2026-11-26) maps to the current code:
+
+| Difference or decision | Implementation and reason |
+| --- | --- |
+| Favorite symbol | Favorite toggles from system menus and swipes, which show no outline ↔ filled symbol. The cover's corner star appears or disappears with a symbol transition; the light haptic is in each view model's favorite action |
+| Remote task cards | Offline saving and remote import show progress and the result in two cards (`RemoteBrowserImportProgressView` / `RemoteBrowserCollapsibleImportProgressView`, then `RemoteBrowserFeedbackCard`), so the progress card cross-fades into the result card instead of swapping an icon inside one card. The local `TaskBanner` swaps its ring for the check in place |
+| Task-bar exit | Bars and result cards slide down out when closed or auto-dismissed (fade with Reduce Motion); before this they disappeared without animation |
+| Remote cover badge | The UIKit cells animate the badge and subtitle only when the comic they already show changes availability; reused or newly shown cells set it without animation |
+| Selection circles | Library grids and lists are custom SwiftUI views, not system edit mode; entering selection swaps each item for its selectable form, so circles appear without animation (and without overshoot). The toolbar items, tab bar ↔ bottom toolbar and “N Selected” title are system |
+| Bookmark symbol | The top-bar symbol is keyed to the current page (`bookmarkPageIndex`): toggling on a page plays the replace, a page change swaps it without one |
+| Reduce Motion for symbols | The system's reduced symbol replace still scales, so bookmark, Save Folder, the favorite star, task-result icons and remote cover badges explicitly cross-fade with Reduce Motion (`stateChangeSymbolReplace`, `AnyTransition.stateSymbol`, `UIImageView.setStateSymbol`) |
+| Page jump | Only the page-jump overlay's OK animates (`ReaderPageJumpRequest`), and only in the paged reader (`ImageSequenceReaderContainerView`). Vertical continuous reading has no reading direction and still jumps without animation; the protected thumbnail list, bookmarks and the thumbnail overview jump instantly. A jump during a jump freezes the on-screen presentation and snapshots it after a screen update, so the new jump continues from what is visible. `UIAccessibility.prefersCrossFadeTransitions` is only true together with Reduce Motion (the Settings toggle is hidden and reset without it) |
+| Reading Mode switch | SwiftUI does not animate swapping the two `UIViewControllerRepresentable` readers, so the outgoing reader is snapshotted right before the change (`ReaderHeroContext.captureModeSwitchSnapshot`) and the new reader fades it out over itself in `AppAnimation.modeSwitchDuration` (0.15 s); the new reader stays live underneath on the same page |
+
 ## System Adaptation
 
 - `AdaptiveSplitShell` hands off the same page controllers to avoid rebuilding navigation on width changes. The sidebar uses system-default width; see [iPhone Duo](06-iphone-duo.md) for window and restoration rules.

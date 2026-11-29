@@ -47,6 +47,7 @@ struct ReaderDocumentContentView<UnsupportedContent: View>: View {
     let onReaderTap: (ReaderTapRegion) -> Void
     let onZoomStateChanged: ((Bool) -> Void)?
     let onFirstPageShown: () -> Void
+    var pageJumpRequest: ReaderPageJumpRequest? = nil
     @ViewBuilder let unsupportedContent: (UnsupportedComicDocument) -> UnsupportedContent
 
     var body: some View {
@@ -92,7 +93,8 @@ struct ReaderDocumentContentView<UnsupportedContent: View>: View {
                 onPageChanged: onPageChanged,
                 onReaderTap: onReaderTap,
                 onZoomStateChanged: onZoomStateChanged,
-                onFirstPageShown: onFirstPageShown
+                onFirstPageShown: onFirstPageShown,
+                pageJumpRequest: pageJumpRequest
             )
             .ignoresSafeArea()
             .background(Color.black.ignoresSafeArea())

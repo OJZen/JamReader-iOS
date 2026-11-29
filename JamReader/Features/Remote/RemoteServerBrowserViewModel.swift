@@ -526,6 +526,7 @@ final class RemoteServerBrowserViewModel: ObservableObject {
                 )
             }
             refreshShortcutState()
+            AppHaptics.light()
             feedback = RemoteBrowserFeedbackState(
                 title: wasSaved
                     ? String(localized: "Folder Removed")
