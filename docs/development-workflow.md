@@ -67,7 +67,7 @@ Tests that touch files or SQLite should create isolated temporary roots and must
 
 ## Continuous Integration
 
-- `.github/workflows/ios-ci.yml` runs static guards, an unsigned simulator build, and the full `JamReaderTests` target on a dynamically selected iPhone simulator.
+- `.github/workflows/ios-ci.yml` runs static guards, an unsigned simulator build, and the full `JamReaderTests` target on a dynamically selected iPhone simulator, using Xcode 27.2 on the `xcode-27` runner image (the app uses iOS 27 SDK APIs, so older Xcode images cannot build it).
 - `.github/workflows/static-guards.yml` runs the same policy checks on Ubuntu for a fast, low-cost signal.
 
 Keep both layers: the Linux job catches portable policy failures quickly, while the macOS job validates the Xcode project and tests. Neither replaces physical-device, real SMB/WebDAV, rotation, memory-pressure, or security-scoped-access validation.

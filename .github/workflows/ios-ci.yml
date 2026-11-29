@@ -12,7 +12,8 @@ permissions:
 jobs:
   build-and-test:
     name: Build and Test
-    runs-on: macos-26
+    # The app uses iOS 27 SDK APIs, so it needs an Xcode 27 image.
+    runs-on: xcode-27
     timeout-minutes: 30
 
     steps:
@@ -24,6 +25,9 @@ jobs:
           if ! command -v rg >/dev/null 2>&1; then
             brew install ripgrep
           fi
+
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Report Xcode toolchain
         run: xcodebuild -version
