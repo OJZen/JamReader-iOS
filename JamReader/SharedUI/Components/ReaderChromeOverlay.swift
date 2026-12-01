@@ -388,11 +388,7 @@ struct ReaderTopBar<DisplayPanel: View, MoreMenu: View>: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: ReaderChromeMetrics.buttonSize, height: ReaderChromeMetrics.buttonSize)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle()
-                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                    }
+                    .readerChromeGlass(in: Circle())
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -447,11 +443,7 @@ struct ReaderTopBar<DisplayPanel: View, MoreMenu: View>: View {
             .accessibilityLabel(Text("More"))
         }
         .buttonStyle(.plain)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay {
-            Capsule()
-                .stroke(Color.white.opacity(0.10), lineWidth: 1)
-        }
+        .readerChromeGlass(in: Capsule())
         .disabled(isToolsDisabled)
         .opacity(isToolsDisabled ? 0.4 : 1)
     }
@@ -462,6 +454,22 @@ struct ReaderTopBar<DisplayPanel: View, MoreMenu: View>: View {
             .foregroundStyle(color)
             .frame(width: ReaderChromeMetrics.buttonSize, height: ReaderChromeMetrics.buttonSize)
             .contentShape(Rectangle())
+    }
+}
+
+private extension View {
+    /// The top bar's Back circle and tool capsule: Liquid Glass from iOS 26,
+    /// the earlier material with a hairline before it.
+    @ViewBuilder
+    func readerChromeGlass<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+                .overlay {
+                    shape.stroke(Color.white.opacity(0.10), lineWidth: 1)
+                }
+        }
     }
 }
 

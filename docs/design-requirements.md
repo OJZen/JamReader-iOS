@@ -200,6 +200,7 @@ Confirmed by the product owner on 2026-11-16. Prototype: `ReaderPageJump`, `Read
 
 - While the user drags the slider in `ReaderPageJumpOverlay`, a floating preview of the selected page appears above the card and disappears on release. It uses the same visual as the bottom bar's floating preview (`ReaderFloatingPagePreview`): width `min(max(viewport × 0.6, 220), 420)`, image height × 1.42, 18 pt image corners, 12 pt padding, 24 pt card corners, black 34 % background with a 12 % white stroke, “第 N 页” caption. Reuse that component (or extract a shared one) instead of drawing a new one; the protected bottom bar's own preview must not change.
 - Typing a number does not show the preview (the keyboard is up); the slider and the field stay in sync as today.
+- The card opens with the page field unfocused, so the keyboard appears only after the user taps the field. Tapping outside the card closes it without jumping (and dismisses the keyboard). From iOS 26, Cancel and OK are system Liquid Glass buttons (`.glass` / `.glassProminent`); earlier systems keep bordered buttons.
 - To leave room for the preview, the card is anchored to the bottom of the safe area (keyboard up: lifted above the keyboard as today) instead of being centered, so it moves little when the keyboard hides at the start of a drag. Width (≤ 320), content and buttons are unchanged.
 - The preview loads through the existing reader page/thumbnail cache, never blocks the slider, and shows the page number alone while the image is loading.
 

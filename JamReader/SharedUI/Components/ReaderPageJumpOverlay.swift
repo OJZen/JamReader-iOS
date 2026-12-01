@@ -63,7 +63,8 @@ struct ReaderPageJumpOverlay: View {
                 Color.black.opacity(0.32)
                     .ignoresSafeArea()
 
-                ReaderPageJumpKeyboardDismissLayer()
+                // Tapping outside the card closes it, keyboard included.
+                ReaderPageJumpKeyboardDismissLayer(onTapOutside: onCancel)
                     .ignoresSafeArea()
 
                 // Anchored to the bottom, which leaves the room above the
@@ -191,11 +192,11 @@ struct ReaderPageJumpOverlay: View {
 
             HStack(spacing: Spacing.sm) {
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(.bordered)
+                    .pageJumpButtonStyle(prominent: false)
                     .controlSize(.large)
 
                 Button("OK", action: onJump)
-                    .buttonStyle(.borderedProminent)
+                    .pageJumpButtonStyle(prominent: true)
                     .tint(.appJam)
                     .controlSize(.large)
                     .disabled(!isValidPageNumber)
@@ -219,12 +220,10 @@ struct ReaderPageJumpOverlay: View {
         }
         .padding(.horizontal, Spacing.xl)
         .overlayTransition(true)
+        // The field is not focused on open, so the keyboard stays down until
+        // the user taps it; the slider is usually enough.
         .onAppear {
             synchronizeSliderSelection(with: pageNumberText)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 180_000_000)
-                isPageFieldFocused = true
-            }
         }
         .onChange(of: pageNumberText) { _, newValue in
             synchronizeSliderSelection(with: newValue)
@@ -284,16 +283,39 @@ private enum ReaderPageJumpWindow {
     }
 }
 
+private extension View {
+    /// Liquid Glass buttons from iOS 26; bordered buttons before it.
+    @ViewBuilder
+    func pageJumpButtonStyle(prominent: Bool) -> some View {
+        if #available(iOS 26.0, *) {
+            if prominent {
+                buttonStyle(.glassProminent)
+            } else {
+                buttonStyle(.glass)
+            }
+        } else if prominent {
+            buttonStyle(.borderedProminent)
+        } else {
+            buttonStyle(.bordered)
+        }
+    }
+}
+
 private struct ReaderPageJumpKeyboardDismissLayer: UIViewRepresentable {
+    let onTapOutside: () -> Void
+
     func makeUIView(context: Context) -> ReaderKeyboardDismissView {
         let view = ReaderKeyboardDismissView()
-        view.onBackgroundTap = {
-            view.endEditing(true)
-        }
+        updateUIView(view, context: context)
         return view
     }
 
-    func updateUIView(_ uiView: ReaderKeyboardDismissView, context: Context) {}
+    func updateUIView(_ uiView: ReaderKeyboardDismissView, context: Context) {
+        uiView.onBackgroundTap = { [weak uiView] in
+            uiView?.window?.endEditing(true)
+            onTapOutside()
+        }
+    }
 }
 
 final class ReaderKeyboardDismissView: UIView, UIGestureRecognizerDelegate {

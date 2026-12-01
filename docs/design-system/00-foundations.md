@@ -49,7 +49,7 @@ This file owns visual and copy foundations. See the [README](README.md) in this 
 - Status colors have only five meanings: `success` (Read, complete), `offline` (Available Offline), `warning` (Older Copy, read-only), `danger` (failure, deletion), and `favorite` (stars). The first four have `-soft` backgrounds; `favorite` has no matching background token. Status always uses an icon and text, never color alone.
 - `accent` and `danger` are both in the red family (20–30° hue difference, similar lightness in dark mode). Destructive actions must include both a trash/warning icon and Delete text. Never use `accent` or `jam` for destructive actions; system menus and dialogs use system destructive red.
 - `label-*` preserves the 12 original colors compatible with the YACReader database. Show only a 10pt dot, always beside the tag name.
-- The reader does not follow system appearance: pure-black `reader-bg` canvas, `reader-chrome` material with `reader-ink` / `reader-ink-2` tools, and `reader-stroke` borders.
+- The reader does not follow system appearance: pure-black `reader-bg` canvas, `reader-chrome` material with `reader-ink` / `reader-ink-2` tools, and `reader-stroke` borders. From iOS 26 the top bar's Back circle and tool capsule use system Liquid Glass instead of the `reader-chrome` material; the protected bottom bar keeps it.
 
 ### Typography
 

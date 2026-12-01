@@ -9,6 +9,7 @@ Reader top bar (`ReaderTopBar`). Overlays content without changing comic dimensi
 - Right: one three-button capsule: bookmark (toggles the current page, solid jam color when added), `Aa` display settings (tap again to close), `…` More. The former separate Browse Pages and Save to Photos buttons move into More, reducing the top bar from 4 buttons to 3.
 - At the bookmark limit, use a one-step replacement Alert; see [reader requirements](../../../design-requirements.md#5-comic-reader-protected-and-editable-areas) for behavior and count limits.
 - Keep Latin glyphs for `Aa` so SF Symbols does not substitute Chinese/Japanese glyphs.
+- Surfaces: from iOS 26 the Back circle and the tool capsule use system Liquid Glass (`glassEffect(.regular.interactive())`); iOS 17.6–18 keep `.ultraThinMaterial` with a 10 % white hairline.
 
 ## Must Not Change
 Keep tap regions, display timing, and animation curves (`AppAnimation.chromeToggle`). Tools respect the safe area.

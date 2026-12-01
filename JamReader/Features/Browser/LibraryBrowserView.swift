@@ -866,6 +866,9 @@ struct LibraryBrowserView: View {
                         }
                     }
                     .pickerStyle(.palette)
+                    // The open menu does not redraw the palette's selection, so
+                    // close it on a pick; reopening shows the new mode.
+                    .menuActionDismissBehavior(.enabled)
                 }
 
                 Section {
