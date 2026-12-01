@@ -286,28 +286,31 @@ final class ZoomableImagePageView: UIView, UIScrollViewDelegate, UIGestureRecogn
         guard gestureRecognizer === edgeTapGestureRecognizer else {
             return true
         }
-        return isEdgeTap(gestureRecognizer)
+        return edgeTapRegion(atX: gestureRecognizer.location(in: self).x) != nil
     }
 
-    private func isEdgeTap(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        let tapLocation = gestureRecognizer.location(in: self)
-        let viewWidth = max(bounds.width, 1)
-        let horizontalRatio = tapLocation.x / viewWidth
-        return horizontalRatio < tapEdgeRatio || horizontalRatio > 1 - tapEdgeRatio
+    /// The page-turn edge a tap at `x` lands on, or nil for the middle. A
+    /// zoomed page has no page-turn edges: a tap anywhere toggles the tools,
+    /// so reading a zoomed panel cannot turn the page by accident.
+    func edgeTapRegion(atX x: CGFloat) -> ReaderTapRegion? {
+        guard isAtPreferredZoom else {
+            return nil
+        }
+
+        let horizontalRatio = x / max(bounds.width, 1)
+        if horizontalRatio < tapEdgeRatio {
+            return .leading
+        }
+        if horizontalRatio > 1 - tapEdgeRatio {
+            return .trailing
+        }
+        return nil
     }
 
     @objc
     private func handleEdgeTap(_ gestureRecognizer: UITapGestureRecognizer) {
         guard let onTapRegion else { return }
-        let tapLocation = gestureRecognizer.location(in: self)
-        let viewWidth = max(bounds.width, 1)
-        let horizontalRatio = tapLocation.x / viewWidth
-
-        if horizontalRatio < tapEdgeRatio {
-            onTapRegion(.leading)
-        } else {
-            onTapRegion(.trailing)
-        }
+        onTapRegion(edgeTapRegion(atX: gestureRecognizer.location(in: self).x) ?? .center)
     }
 
     @objc
@@ -317,7 +320,7 @@ final class ZoomableImagePageView: UIView, UIScrollViewDelegate, UIGestureRecogn
         }
 
         // Edge taps are handled by edgeTapGestureRecognizer (instant, no delay).
-        // This handler only processes center taps (toggle chrome / zoom state).
+        // This handler processes center taps, and every tap on a zoomed page.
         onTapRegion(.center)
     }
 

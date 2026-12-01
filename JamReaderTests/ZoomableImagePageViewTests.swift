@@ -91,6 +91,32 @@ final class ZoomableImagePageViewTests: XCTestCase {
         XCTAssertEqual(scrollView.contentOffset, .zero)
     }
 
+    func testRestoringPreferredViewportStateReturnsAZoomedPageToFit() throws {
+        let pageView = makePageView()
+        let scrollView = try XCTUnwrap(pageView.contentContainerView.superview as? UIScrollView)
+        scrollView.zoomScale = scrollView.minimumZoomScale * 2
+        scrollView.contentOffset = CGPoint(x: 120, y: 240)
+
+        pageView.restorePreferredViewportState()
+
+        XCTAssertTrue(pageView.isAtPreferredZoom)
+        XCTAssertEqual(scrollView.contentOffset, .zero)
+    }
+
+    func testEdgeTapsTurnPagesOnlyAtFitZoom() throws {
+        let pageView = makePageView()
+
+        XCTAssertEqual(pageView.edgeTapRegion(atX: 20), .leading)
+        XCTAssertEqual(pageView.edgeTapRegion(atX: 380), .trailing)
+        XCTAssertNil(pageView.edgeTapRegion(atX: 200))
+
+        let scrollView = try XCTUnwrap(pageView.contentContainerView.superview as? UIScrollView)
+        scrollView.zoomScale = scrollView.minimumZoomScale * 2
+
+        XCTAssertNil(pageView.edgeTapRegion(atX: 20))
+        XCTAssertNil(pageView.edgeTapRegion(atX: 380))
+    }
+
     func testResizingUsesTheConfiguredFitMode() {
         for fitMode in [ReaderFitMode.width, .height, .originalSize] {
             let pageView = makePageView(fitMode: fitMode)

@@ -355,11 +355,14 @@ Check:
 - Were `contentInset` and `contentOffset` set before the imageView frame was final?
 - Did delayed layout overwrite the initial values?
 - After cancelling an incomplete page turn, remounting the current page must preserve the user's zoom, not reset it as a new page.
+- After a completed turn or jump, `finalizeVisibleSpread` returns every other cached spread to fit. Cached neighbors otherwise kept their zoom within the retention radius and lost it beyond, so coming back depended on how far the reader went.
+- `ZoomableImagePageView.edgeTapRegion(atX:)` reports no page-turn edge while zoomed; the tap falls through to the center tap and toggles tools.
 
 Existing regression coverage:
 
 - `ReaderSpreadWillDisplayActionTests` covers preserving the viewport when a cancelled page turn returns to the current page.
 - `ReaderViewportLayoutActionTests` covers waiting for the target viewport, resetting after a real size change, and preserving zoom when size is unchanged.
+- `ZoomableImagePageViewTests` covers returning a zoomed page to fit and edge taps turning pages only at fit zoom.
 
 ### 6.2 If Portrait-to-Landscape Rotation Breaks Layout, Check Window Bounds and Container Rebuilding
 

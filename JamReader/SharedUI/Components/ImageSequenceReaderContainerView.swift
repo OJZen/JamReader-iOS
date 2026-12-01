@@ -856,6 +856,11 @@ final class ReaderPagedCollectionViewController: UIViewController, UICollectionV
         ensureControllerHosted(forSpreadIndex: spreadIndex)
         notifyPageChangedIfNeeded(spread.primaryPageIndex)
         trimCache(around: spreadIndex)
+        // Spreads the reader has left return to fit, so coming back shows the
+        // whole page; the current spread keeps its zoom after a canceled turn.
+        for (cachedSpreadIndex, controller) in controllerCache where cachedSpreadIndex != spreadIndex {
+            controller.restorePreferredViewportState()
+        }
     }
 
     private func ensureControllerHosted(forSpreadIndex spreadIndex: Int, remainingAttempts: Int = 2) {
@@ -1721,8 +1726,10 @@ private final class ComicImageSpreadViewController: UIViewController {
         loadedView.setNeedsLayout()
     }
 
+    /// Returns a zoomed spread to fit. A spread already at fit keeps its
+    /// scroll position (fit width or height can still scroll).
     func restorePreferredViewportState() {
-        guard !loadedPages.isEmpty else {
+        guard !loadedPages.isEmpty, !zoomablePageView.isAtPreferredZoom else {
             return
         }
 

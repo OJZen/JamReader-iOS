@@ -152,10 +152,10 @@ Other reader UI may change toolbar appearance, icons, fonts, colors, panel hiera
 
 | Behavior to preserve | Design constraint |
 | --- | --- |
-| Paged reading | Keep horizontal swipes, edge taps to turn pages, and center taps to toggle tools; do not redefine touch regions or change gesture-response timing. Which edge and which swipe direction mean "next" follow [Reading Direction](#right-to-left-reading) |
+| Paged reading | Keep horizontal swipes, edge taps to turn pages, and center taps to toggle tools; do not redefine touch regions or change gesture-response timing. Which edge and which swipe direction mean "next" follow [Reading Direction](#right-to-left-reading). While a page is zoomed, edge taps toggle tools like the center instead of turning the page (product owner, 2026-12-01); swiping past the zoomed content's edge still turns it |
 | Vertical continuous reading | Keep continuous vertical scrolling, full-page width, and existing zoom/pan; do not apply paged-mode tap rules |
 | Exit reading | Swipe down in paged mode and right in vertical continuous mode; the explicit back button remains available. Zoom and content panning take priority to prevent accidental exits |
-| Zoom | Preserve paged double-tap/pinch and vertical canvas pinch/pan as implemented; cancelling a page turn must not lose current zoom |
+| Zoom | Preserve paged double-tap/pinch and vertical canvas pinch/pan as implemented; cancelling a page turn must not lose current zoom. A completed page turn returns the page left behind to fit, so going back shows the whole page (product owner, 2026-12-01) |
 | Reading viewport | Showing or hiding tools does not squeeze or resize the comic; tools respect system safe areas; rotation and iPad window changes keep the current page stably positioned |
 | Quick paging | Preserve both UI and interaction of the paged bottom navigation list and vertical right-side navigation list unchanged; keep the vertical compact page-number entry |
 | Vertical track | Preview during dragging and commit one page jump only on release; cancellation keeps the original page. Track interaction must not trigger exit, and hidden tools must not leave invisible touch regions |
